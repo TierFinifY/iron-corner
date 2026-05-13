@@ -1,0 +1,1678 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>IRON CORNER v3 — Online Boxing Manager</title>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Rajdhani:wght@400;500;600;700&family=Sarabun:wght@300;400;600;700&display=swap" rel="stylesheet">
+
+<!-- ══════════════════════════════════════════════════
+     🔥 FIREBASE SETUP
+     วิธีใช้:
+     1. ไปที่ https://console.firebase.google.com
+     2. สร้าง Project ใหม่
+     3. เพิ่ม Web App → คัดลอก firebaseConfig
+     4. ไปที่ Firestore Database → สร้าง Database (test mode)
+     5. Authentication → Sign-in method → Anonymous → Enable
+     6. แทนที่ค่าด้านล่างด้วย config ของคุณ
+═══════════════════════════════════════════════════ -->
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { getFirestore, doc, setDoc, getDoc, collection, query, orderBy, limit, getDocs, onSnapshot, addDoc, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+
+// ──────────────────────────────────────────
+// 👇 แทนที่ด้วย Firebase Config ของคุณ
+// ──────────────────────────────────────────
+const firebaseConfig = {
+  apiKey: "AIzaSyBAUsJrDC3iYVz-KTvvwehjQaiE44ymohU",
+  authDomain: "iron-corner-game.firebaseapp.com",
+  projectId: "iron-corner-game",
+  storageBucket: "iron-corner-game.firebasestorage.app",
+  messagingSenderId: "155109703202",
+  appId: "1:155109703202:web:42eff980603d1dc960147b",
+  measurementId: "G-RBND1SZTL3"
+};
+// ──────────────────────────────────────────
+
+let app, db, auth, userId;
+let firebaseReady = false;
+
+try {
+  app = initializeApp(firebaseConfig);
+  db = getFirestore(app);
+  auth = getAuth(app);
+
+  signInAnonymously(auth).then(() => {
+    onAuthStateChanged(auth, user => {
+      if (user) {
+        userId = user.uid;
+        firebaseReady = true;
+        window._fb = { db, userId, doc, setDoc, getDoc, collection, query, orderBy, limit, getDocs, onSnapshot, addDoc, deleteDoc, serverTimestamp };
+        document.getElementById('fb-status').textContent = '🟢 Online';
+        document.getElementById('fb-status').style.color = 'var(--green)';
+        loadCloudSave();
+        loadLeaderboard();
+        loadPvpChallenges();
+      }
+    });
+  }).catch(e => {
+    console.warn('Firebase auth failed:', e);
+    setOfflineMode();
+  });
+} catch(e) {
+  console.warn('Firebase init failed:', e);
+  setOfflineMode();
+}
+
+function setOfflineMode() {
+  document.getElementById('fb-status').textContent = '🔴 Offline (ตั้งค่า Firebase ก่อน)';
+  document.getElementById('fb-status').style.color = 'var(--red)';
+  window._fb = null;
+}
+
+window._fbReady = () => firebaseReady;
+</script>
+
+<style>
+:root{
+  --gold:#c9a84c;--gold-l:#f0c96e;--gold-d:#8a6f2a;
+  --red:#d63b3b;--red-d:#8b1a1a;
+  --bg:#080810;--bg2:#0f0f18;--bg3:#151520;--bg4:#1a1a28;--bg5:#1f1f30;
+  --border:#222235;--border2:#2a2a40;
+  --text:#e4ddd0;--dim:#5a5468;--dim2:#7a7090;
+  --green:#3db87a;--blue:#4a9fd4;--purple:#7c5cbf;--orange:#d4783a;--teal:#2ab8b0;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden}
+body{font-family:'Sarabun',sans-serif;background:var(--bg);color:var(--text);font-size:13px}
+
+body::before{
+  content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
+  background:
+    radial-gradient(ellipse 60% 50% at 15% 60%,rgba(201,168,76,.05) 0%,transparent 100%),
+    radial-gradient(ellipse 50% 40% at 85% 30%,rgba(74,159,212,.04) 0%,transparent 100%),
+    repeating-linear-gradient(0deg,transparent,transparent 80px,rgba(255,255,255,.005) 80px,rgba(255,255,255,.005) 81px),
+    repeating-linear-gradient(90deg,transparent,transparent 80px,rgba(255,255,255,.005) 80px,rgba(255,255,255,.005) 81px);
+}
+
+/* ── LAYOUT ── */
+#app{display:flex;flex-direction:column;height:100vh;position:relative;z-index:1}
+
+/* HEADER */
+#hdr{
+  display:flex;align-items:center;gap:16px;padding:0 20px;
+  height:52px;background:linear-gradient(180deg,rgba(15,15,24,1),rgba(8,8,16,.95));
+  border-bottom:1px solid var(--border);flex-shrink:0;
+  backdrop-filter:blur(10px);
+}
+.logo{
+  font-family:'Bebas Neue',sans-serif;font-size:28px;letter-spacing:5px;
+  color:var(--gold);text-shadow:0 0 30px rgba(201,168,76,.4);
+  flex-shrink:0;
+}
+.logo em{color:#fff;font-style:normal}
+.logo sup{font-size:12px;color:var(--dim2);letter-spacing:2px}
+#hdr-mid{flex:1;display:flex;align-items:center;gap:20px;padding-left:16px}
+.hdr-chip{
+  display:flex;align-items:center;gap:5px;
+  font-family:'Rajdhani',sans-serif;font-size:11px;letter-spacing:1px;color:var(--dim2);
+}
+.hdr-chip b{color:var(--text);font-size:13px}
+#hdr-right{display:flex;align-items:center;gap:8px}
+#money-hdr{
+  font-family:'Bebas Neue',sans-serif;font-size:22px;color:var(--gold);
+  padding:0 12px;border-left:1px solid var(--border);
+}
+#fb-status{font-size:10px;font-family:'Rajdhani',sans-serif;letter-spacing:1px}
+.hdr-btn{
+  padding:5px 10px;border-radius:4px;font-family:'Rajdhani',sans-serif;
+  font-weight:700;font-size:10px;letter-spacing:1.5px;text-transform:uppercase;
+  cursor:pointer;transition:.15s;border:1px solid var(--border);
+  background:var(--bg4);color:var(--dim2);
+}
+.hdr-btn:hover{border-color:var(--gold);color:var(--gold)}
+
+/* TABS */
+#tabs{
+  display:flex;background:var(--bg2);border-bottom:1px solid var(--border);
+  padding:0 20px;gap:0;flex-shrink:0;overflow-x:auto;
+}
+#tabs::-webkit-scrollbar{height:0}
+.tab{
+  padding:10px 16px;font-family:'Rajdhani',sans-serif;font-weight:700;font-size:11px;
+  letter-spacing:2px;text-transform:uppercase;color:var(--dim);cursor:pointer;
+  border-bottom:2px solid transparent;transition:.15s;white-space:nowrap;
+  user-select:none;position:relative;
+}
+.tab:hover{color:var(--dim2)}
+.tab.active{color:var(--gold);border-bottom-color:var(--gold)}
+.tab .badge{
+  position:absolute;top:6px;right:6px;
+  width:6px;height:6px;border-radius:50%;background:var(--red);
+}
+
+/* BODY */
+#body{display:flex;flex:1;overflow:hidden}
+#sidebar{
+  width:230px;flex-shrink:0;background:var(--bg2);
+  border-right:1px solid var(--border);overflow-y:auto;
+  padding:12px;display:flex;flex-direction:column;gap:10px;
+}
+#content{flex:1;overflow-y:auto;padding:16px}
+
+/* PANELS */
+.panel{display:none}.panel.active{display:block}
+
+/* CARDS */
+.card{background:var(--bg3);border:1px solid var(--border);border-radius:6px;padding:12px;margin-bottom:10px}
+.card-sm{background:var(--bg4);border:1px solid var(--border);border-radius:5px;padding:10px}
+.ct{
+  font-family:'Bebas Neue',sans-serif;font-size:13px;letter-spacing:2px;
+  color:var(--gold);margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between;
+}
+.sec{
+  font-family:'Bebas Neue',sans-serif;font-size:15px;letter-spacing:3px;
+  color:var(--text);margin-bottom:10px;display:flex;align-items:center;gap:8px;
+}
+.sec::after{content:'';flex:1;height:1px;background:linear-gradient(90deg,var(--border),transparent)}
+
+/* STAT BARS */
+.sr{display:flex;align-items:center;gap:6px;margin-bottom:4px}
+.sl{width:72px;font-size:10px;color:var(--dim2);font-family:'Rajdhani',sans-serif;
+  font-weight:700;letter-spacing:1px;text-transform:uppercase;flex-shrink:0}
+.sw{flex:1;height:6px;background:var(--bg);border-radius:3px;overflow:hidden;border:1px solid var(--border2)}
+.sf{height:100%;border-radius:3px;transition:width .5s ease}
+.sv{width:26px;text-align:right;font-family:'Rajdhani',sans-serif;font-weight:700;font-size:11px;color:var(--dim2)}
+
+/* BUTTONS */
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  padding:7px 14px;border-radius:4px;font-family:'Rajdhani',sans-serif;
+  font-weight:700;font-size:11px;letter-spacing:1.5px;text-transform:uppercase;
+  cursor:pointer;transition:.15s;border:none;
+}
+.btn-gold{background:linear-gradient(135deg,var(--gold-d),var(--gold),var(--gold-l));color:#100d00}
+.btn-gold:hover:not(:disabled){filter:brightness(1.1);transform:translateY(-1px);box-shadow:0 4px 20px rgba(201,168,76,.25)}
+.btn-red{background:linear-gradient(135deg,var(--red-d),var(--red));color:#fff}
+.btn-red:hover:not(:disabled){filter:brightness(1.1)}
+.btn-dark{background:var(--bg4);border:1px solid var(--border2);color:var(--dim2)}
+.btn-dark:hover:not(:disabled){border-color:var(--gold);color:var(--gold)}
+.btn-teal{background:linear-gradient(135deg,#155f5c,var(--teal));color:#fff}
+.btn-teal:hover:not(:disabled){filter:brightness(1.1)}
+.btn-purple{background:linear-gradient(135deg,#3d1f7a,var(--purple));color:#fff}
+.btn:disabled{opacity:.3;cursor:not-allowed;transform:none!important;filter:none!important}
+.btn-sm{padding:4px 10px;font-size:10px}
+
+/* PILLS */
+.pill{display:inline-block;padding:1px 7px;border-radius:20px;
+  font-size:10px;font-family:'Rajdhani',sans-serif;font-weight:700;letter-spacing:1px;text-transform:uppercase}
+.pg{background:rgba(61,184,122,.1);color:var(--green);border:1px solid rgba(61,184,122,.2)}
+.pr{background:rgba(214,59,59,.1);color:var(--red);border:1px solid rgba(214,59,59,.2)}
+.pgo{background:rgba(201,168,76,.1);color:var(--gold);border:1px solid rgba(201,168,76,.2)}
+.pb{background:rgba(74,159,212,.1);color:var(--blue);border:1px solid rgba(74,159,212,.2)}
+.po{background:rgba(212,120,58,.1);color:var(--orange);border:1px solid rgba(212,120,58,.2)}
+.pp{background:rgba(124,92,191,.1);color:var(--purple);border:1px solid rgba(124,92,191,.2)}
+.pt{background:rgba(42,184,176,.1);color:var(--teal);border:1px solid rgba(42,184,176,.2)}
+
+/* WEIGHT CLASS BADGE */
+.wb{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;
+  border-radius:12px;font-size:10px;font-family:'Rajdhani',sans-serif;font-weight:700;letter-spacing:1px}
+
+/* AVATAR */
+.ava{border-radius:5px;background:var(--bg5);border:2px solid var(--gold);
+  display:flex;align-items:center;justify-content:center;
+  box-shadow:0 0 16px rgba(201,168,76,.12),inset 0 0 20px rgba(0,0,0,.3)}
+
+/* GRIDS */
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+
+/* TRAIN / FOOD BUTTONS */
+.tbtn{
+  background:var(--bg4);border:1px solid var(--border2);border-radius:5px;
+  padding:10px;cursor:pointer;transition:.15s;text-align:left;color:var(--text);
+  position:relative;overflow:hidden;
+}
+.tbtn::before{
+  content:'';position:absolute;inset:0;
+  background:linear-gradient(135deg,transparent 50%,rgba(201,168,76,.03));
+  pointer-events:none;
+}
+.tbtn:hover:not(.tdis){border-color:var(--gold);background:var(--bg3);transform:translateY(-1px);box-shadow:0 4px 16px rgba(0,0,0,.4)}
+.tbtn.tdis{opacity:.3;pointer-events:none}
+.tbtn .ti{font-size:22px;margin-bottom:3px}
+.tbtn .tn{font-family:'Rajdhani',sans-serif;font-weight:700;font-size:12px;letter-spacing:1px;color:var(--gold);display:block}
+.tbtn .td{font-size:10px;color:var(--dim2);line-height:1.3}
+.tbtn .tg{font-size:10px;color:var(--green);margin-top:3px}
+.tbtn .tc{font-size:10px;color:var(--red);margin-top:1px}
+
+/* MATCH CARDS */
+.mcrd{
+  background:var(--bg3);border:1px solid var(--border);border-radius:5px;
+  padding:12px;margin-bottom:8px;display:flex;align-items:center;gap:12px;
+  cursor:pointer;transition:.15s;
+}
+.mcrd:hover{border-color:var(--gold);background:var(--bg4)}
+
+/* UPGRADE CARDS */
+.ucrd{background:var(--bg3);border:1px solid var(--border);border-radius:5px;padding:12px;cursor:pointer;transition:.15s}
+.ucrd:hover:not(.umx){border-color:var(--gold);transform:translateY(-1px);box-shadow:0 4px 16px rgba(0,0,0,.4)}
+.ucrd.umx{opacity:.45;cursor:default}
+.ulvl{display:flex;gap:3px;margin-top:6px}
+.udot{width:16px;height:4px;border-radius:2px;background:var(--border2)}
+.udot.on{background:var(--gold)}
+
+/* FIGHT MODAL */
+.mover{
+  position:fixed;inset:0;background:rgba(0,0,0,.9);z-index:100;
+  display:flex;align-items:center;justify-content:center;
+  opacity:0;pointer-events:none;transition:.25s;backdrop-filter:blur(4px);
+}
+.mover.show{opacity:1;pointer-events:all}
+.mdl{
+  background:var(--bg2);border:1px solid var(--border);border-radius:8px;
+  padding:20px;max-width:540px;width:94%;max-height:85vh;overflow-y:auto;
+  transform:scale(.95) translateY(10px);transition:.25s;position:relative;
+  box-shadow:0 20px 60px rgba(0,0,0,.6);
+}
+.mover.show .mdl{transform:scale(1) translateY(0)}
+.mdl h2{font-family:'Bebas Neue',sans-serif;font-size:22px;letter-spacing:3px;color:var(--gold);margin-bottom:12px}
+.mclose{position:absolute;top:10px;right:14px;cursor:pointer;color:var(--dim);font-size:18px;line-height:1;padding:4px}
+.mclose:hover{color:var(--text)}
+
+/* FIGHT UI */
+.fdsp{display:flex;align-items:stretch;gap:8px;margin-bottom:12px}
+.fctr{flex:1;background:var(--bg4);border:1px solid var(--border);border-radius:5px;padding:10px;text-align:center}
+.fctr.ours{border-color:rgba(74,159,212,.4);background:rgba(74,159,212,.04)}
+.fctr.them{border-color:rgba(214,59,59,.4);background:rgba(214,59,59,.04)}
+.fn2{font-family:'Bebas Neue',sans-serif;font-size:15px;letter-spacing:1px;line-height:1.2}
+.fhpw{margin-top:6px;height:8px;background:var(--bg);border-radius:4px;overflow:hidden}
+.fhpb{height:100%;transition:width .35s ease}
+.ours .fhpb{background:linear-gradient(90deg,#2a7ab8,var(--blue),var(--teal))}
+.them .fhpb{background:linear-gradient(90deg,var(--red-d),var(--red))}
+.flog{
+  background:var(--bg);border:1px solid var(--border);border-radius:5px;
+  padding:8px;height:190px;overflow-y:auto;font-size:12px;line-height:1.8;
+}
+.rh{
+  font-family:'Bebas Neue',sans-serif;font-size:12px;letter-spacing:3px;
+  color:var(--gold);text-align:center;padding:3px 0;margin:3px 0;
+  border-top:1px solid var(--border);border-bottom:1px solid var(--border);
+}
+.vsb{
+  font-family:'Bebas Neue',sans-serif;font-size:28px;color:var(--gold);
+  flex-shrink:0;text-shadow:0 0 20px rgba(201,168,76,.5);
+  display:flex;align-items:center;
+}
+
+/* LEADERBOARD */
+.lrow{
+  display:flex;align-items:center;gap:10px;padding:8px 10px;
+  border-bottom:1px solid var(--border);transition:.1s;
+}
+.lrow:hover{background:var(--bg4)}
+.lrank{font-family:'Bebas Neue',sans-serif;font-size:18px;width:28px;text-align:center;flex-shrink:0}
+
+/* PVP CHALLENGE CARD */
+.pvp-crd{
+  background:var(--bg3);border:1px solid var(--purple);border-radius:6px;
+  padding:12px;margin-bottom:8px;
+  box-shadow:0 0 16px rgba(124,92,191,.1);
+}
+
+/* LOG */
+#log-box{
+  background:var(--bg);border:1px solid var(--border2);border-radius:4px;
+  padding:8px;height:110px;overflow-y:auto;font-size:11px;line-height:1.7;
+}
+.le{padding:1px 0}.le.good{color:var(--green)}.le.bad{color:var(--red)}
+.le.gold{color:var(--gold)}.le.info{color:var(--blue)}.le.warn{color:var(--orange)}
+
+/* RETIRE */
+#retire{position:fixed;inset:0;background:rgba(0,0,0,.98);z-index:300;display:none;align-items:center;justify-content:center}
+#retire.show{display:flex}
+#ret-box{background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:28px;max-width:480px;width:90%;text-align:center}
+
+/* NOTIF */
+#notif{position:fixed;top:62px;right:14px;z-index:400;display:flex;flex-direction:column;gap:6px;pointer-events:none}
+.ni{
+  background:var(--bg2);border:1px solid var(--border);border-left:3px solid var(--gold);
+  border-radius:5px;padding:8px 12px;font-size:12px;max-width:280px;
+  animation:sli .25s ease,fdo .3s ease 3.5s forwards;pointer-events:none;
+  box-shadow:0 4px 20px rgba(0,0,0,.4);
+}
+.ni.bad{border-left-color:var(--red)}.ni.good{border-left-color:var(--green)}.ni.info{border-left-color:var(--blue)}
+@keyframes sli{from{transform:translateX(110%);opacity:0}to{transform:translateX(0);opacity:1}}
+@keyframes fdo{to{opacity:0;transform:translateX(20px)}}
+
+/* SETUP OVERLAY */
+#setup-overlay{
+  position:fixed;inset:0;background:rgba(0,0,0,.95);z-index:500;
+  display:flex;align-items:center;justify-content:center;
+}
+#setup-box{
+  background:var(--bg2);border:1px solid var(--border);border-radius:10px;
+  padding:28px;max-width:440px;width:90%;
+}
+#setup-box h2{font-family:'Bebas Neue',sans-serif;font-size:28px;letter-spacing:4px;color:var(--gold);margin-bottom:8px}
+.inp{
+  width:100%;background:var(--bg4);border:1px solid var(--border2);border-radius:4px;
+  padding:8px 10px;color:var(--text);font-family:'Sarabun',sans-serif;font-size:12px;
+  margin-bottom:8px;outline:none;transition:.15s;
+}
+.inp:focus{border-color:var(--gold)}
+.inp-label{font-size:11px;color:var(--dim2);margin-bottom:3px;font-family:'Rajdhani',sans-serif;letter-spacing:1px}
+.div{height:1px;background:var(--border);margin:8px 0}
+.small{font-size:10px;color:var(--dim2)}
+</style>
+</head>
+<body>
+
+<!-- SETUP OVERLAY (ให้ใส่ชื่อยิมก่อน) -->
+<div id="setup-overlay">
+  <div id="setup-box">
+    <div style="font-size:48px;margin-bottom:8px;">🥊</div>
+    <h2>IRON CORNER</h2>
+    <div style="font-family:'Rajdhani',sans-serif;color:var(--dim2);font-size:12px;letter-spacing:2px;margin-bottom:20px;">ONLINE BOXING MANAGER v3</div>
+    <div class="inp-label">ชื่อยิมของคุณ</div>
+    <input class="inp" id="setup-gym" placeholder="เช่น ยิมเหล็กกล้า, Iron Gym..." maxlength="20">
+    <div class="inp-label" style="margin-top:4px;">ชื่อผู้จัดการ (แสดงในกระดานอันดับ)</div>
+    <input class="inp" id="setup-manager" placeholder="เช่น สมชาย, Mike..." maxlength="15">
+    <div class="div"></div>
+    <div id="fb-setup-status" class="small" style="margin-bottom:10px;">⏳ กำลังเชื่อมต่อ Firebase...</div>
+    <button class="btn btn-gold" style="width:100%;padding:10px;" onclick="startSetup()">🚀 เริ่มเกม</button>
+    <div class="small" style="margin-top:10px;text-align:center;">
+      ⚠️ ต้องตั้งค่า Firebase Config ก่อน — ดูคำแนะนำในโค้ด
+    </div>
+  </div>
+</div>
+
+<div id="app">
+<!-- HEADER -->
+<div id="hdr">
+  <div class="logo">IRON <em>CORNER</em> <sup>v3</sup></div>
+  <div id="hdr-mid">
+    <div class="hdr-chip">📅 <b id="date-hdr">—</b></div>
+    <div class="hdr-chip">🏟️ <b id="gym-hdr">—</b></div>
+    <div class="hdr-chip">⭐ ยิม <b id="gymfame-hdr">0</b></div>
+    <div id="fb-status" class="hdr-chip" style="color:var(--dim);">⏳ กำลังเชื่อมต่อ...</div>
+  </div>
+  <div id="hdr-right">
+    <div id="money-hdr">฿ 0</div>
+    <button class="hdr-btn" onclick="cloudSave()">☁️ Save</button>
+    <button class="hdr-btn" onclick="cloudLoad()">☁️ Load</button>
+  </div>
+</div>
+
+<!-- TABS -->
+<div id="tabs">
+  <div class="tab active" onclick="showTab('boxer')">🥊 นักมวย</div>
+  <div class="tab" onclick="showTab('training')">💪 ฝึกซ้อม</div>
+  <div class="tab" onclick="showTab('food')">🍖 ร้านอาหาร</div>
+  <div class="tab" onclick="showTab('matches')">⚔️ แข่งขัน</div>
+  <div class="tab" onclick="showTab('pvp')">👥 ประลองออนไลน์<div class="badge" id="pvp-badge" style="display:none;"></div></div>
+  <div class="tab" onclick="showTab('gym')">🏋️ ยิม</div>
+  <div class="tab" onclick="showTab('board')">🏆 อันดับโลก</div>
+  <div class="tab" onclick="showTab('history')">📋 ประวัติ</div>
+</div>
+
+<div id="body">
+<!-- SIDEBAR -->
+<div id="sidebar">
+  <div>
+    <div class="ct">🥊 นักมวย</div>
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;">
+      <div class="ava" id="sb-ava" style="width:56px;height:56px;font-size:28px;flex-shrink:0;">🥊</div>
+      <div>
+        <div style="font-family:'Bebas Neue',sans-serif;font-size:15px;letter-spacing:1px;" id="sb-name">—</div>
+        <div class="small" id="sb-sub">—</div>
+        <div id="sb-wc" style="margin-top:2px;"></div>
+      </div>
+    </div>
+    <div id="sb-rec" style="font-family:'Rajdhani',sans-serif;font-weight:700;color:var(--green);font-size:12px;margin-bottom:7px;">0W-0L-0D</div>
+    <div class="sr"><div class="sl">อึด</div><div class="sw"><div class="sf" id="b-end" style="background:linear-gradient(90deg,#2a6db8,var(--blue))"></div></div><div class="sv" id="v-end">0</div></div>
+    <div class="sr"><div class="sl">พลัง</div><div class="sw"><div class="sf" id="b-pow" style="background:linear-gradient(90deg,var(--red-d),var(--red))"></div></div><div class="sv" id="v-pow">0</div></div>
+    <div class="sr"><div class="sl">ไหวพริบ</div><div class="sw"><div class="sf" id="b-agi" style="background:linear-gradient(90deg,#1a7a50,var(--green))"></div></div><div class="sv" id="v-agi">0</div></div>
+    <div class="sr"><div class="sl">แม่นยำ</div><div class="sw"><div class="sf" id="b-acc" style="background:linear-gradient(90deg,var(--gold-d),var(--gold))"></div></div><div class="sv" id="v-acc">0</div></div>
+    <div class="sr"><div class="sl">สเตมิน่า</div><div class="sw"><div class="sf" id="b-stam" style="background:linear-gradient(90deg,#3d1f7a,var(--purple))"></div></div><div class="sv" id="v-stam">0</div></div>
+    <div class="sr"><div class="sl">น้ำหนัก</div><div class="sw"><div class="sf" id="b-wt" style="background:linear-gradient(90deg,var(--orange),var(--gold))"></div></div><div class="sv" id="v-wt">0</div></div>
+  </div>
+  <div class="div"></div>
+  <div>
+    <div id="sb-fame" style="color:var(--gold);font-size:13px;">☆☆☆☆☆</div>
+    <div class="small" id="sb-inj-label" style="margin-top:4px;margin-bottom:3px;">บาดเจ็บ:</div>
+    <div id="sb-inj"><span class="small">ไม่มี</span></div>
+    <div class="small" id="sb-next" style="margin-top:6px;color:var(--dim2);">ไม่มีไฟต์ที่นัด</div>
+  </div>
+  <div class="div"></div>
+  <div>
+    <div class="ct">📝 บันทึก</div>
+    <div id="log-box"></div>
+  </div>
+</div>
+
+<!-- CONTENT -->
+<div id="content">
+
+<!-- 🥊 BOXER -->
+<div class="panel active" id="panel-boxer">
+  <div class="sec">โปรไฟล์นักมวย</div>
+  <div class="card">
+    <div style="display:flex;gap:14px;align-items:flex-start;margin-bottom:12px;">
+      <div class="ava" id="bp-ava" style="width:76px;height:76px;font-size:36px;flex-shrink:0;">🥊</div>
+      <div style="flex:1;">
+        <div style="font-family:'Bebas Neue',sans-serif;font-size:22px;letter-spacing:2px;line-height:1;" id="bp-name">—</div>
+        <div class="small" id="bp-nat" style="margin-top:2px;">—</div>
+        <div style="font-family:'Rajdhani',sans-serif;font-weight:700;color:var(--green);font-size:13px;margin-top:3px;" id="bp-rec">—</div>
+        <div style="margin-top:5px;display:flex;gap:4px;flex-wrap:wrap;" id="bp-badges"></div>
+      </div>
+    </div>
+    <div class="g2">
+      <div><div class="small" style="margin-bottom:5px;">ข้อมูลส่วนตัว</div><div style="font-size:12px;line-height:2;" id="bp-info">—</div></div>
+      <div><div class="small" style="margin-bottom:5px;">สถานะ</div><div id="bp-status">—</div></div>
+    </div>
+  </div>
+  <div class="sec">สถิติ</div>
+  <div class="card"><div id="bp-stats"></div></div>
+  <div class="sec">รุ่นน้ำหนัก</div>
+  <div class="card" id="wc-card"></div>
+  <div class="sec">บาดเจ็บ</div>
+  <div class="card"><div id="bp-inj"><span class="small">ไม่มี</span></div></div>
+</div>
+
+<!-- 💪 TRAINING -->
+<div class="panel" id="panel-training">
+  <div class="sec">ฝึกซ้อม</div>
+  <div class="small" style="margin-bottom:10px;">1 ครั้ง = 1 วัน | ใช้สเตมิน่า | มีโอกาสบาดเจ็บ</div>
+  <div class="g3" id="train-grid"></div>
+  <div class="sec" style="margin-top:14px;">พักผ่อน / ฟื้นฟู</div>
+  <div class="g3" id="rest-grid"></div>
+</div>
+
+<!-- 🍖 FOOD -->
+<div class="panel" id="panel-food">
+  <div class="sec">🍖 ร้านอาหาร</div>
+  <div class="card" style="margin-bottom:12px;">
+    <div class="ct">⚖️ สถานะน้ำหนัก</div>
+    <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
+      <div>
+        <div style="font-family:'Bebas Neue',sans-serif;font-size:36px;color:var(--gold);line-height:1;" id="food-wt">—</div>
+        <div class="small">กิโลกรัม</div>
+      </div>
+      <div style="flex:1;min-width:150px;">
+        <div id="food-wc-badge" style="margin-bottom:4px;"></div>
+        <div class="small" id="food-wc-hint">—</div>
+      </div>
+      <button class="btn btn-dark" onclick="doFast()" style="flex-direction:column;gap:1px;padding:8px 12px;">
+        <span>🏃 ลดน้ำหนัก</span>
+        <span style="font-size:9px;color:var(--dim2);">-1~3kg / 2-3 วัน</span>
+      </button>
+    </div>
+  </div>
+  <div class="sec">เมนูอาหาร</div>
+  <div class="small" style="margin-bottom:10px;">อาหารช่วยเพิ่ม stat แต่ระวังน้ำหนักเกินรุ่น!</div>
+  <div class="g3" id="food-grid"></div>
+</div>
+
+<!-- ⚔️ MATCHES -->
+<div class="panel" id="panel-matches">
+  <div class="sec">หาคู่ชก</div>
+  <div id="pending-info" class="card" style="display:none;">
+    <div class="ct">⚔️ ไฟต์ที่นัดไว้</div>
+    <div id="pending-content"></div>
+  </div>
+  <div id="match-list"></div>
+  <div class="div"></div>
+  <div class="sec">ตัวเลือกพิเศษ</div>
+  <div class="g2">
+    <div class="card">
+      <div style="font-size:24px;margin-bottom:5px;">💰</div>
+      <div style="font-family:'Rajdhani',sans-serif;font-weight:700;color:var(--gold);">จ้างล้มมวย</div>
+      <div class="small" style="margin:4px 0;">เสี่ยงสูง ราคาไม่แน่นอน</div>
+      <button class="btn btn-red" style="width:100%;margin-top:8px;" onclick="doBribe()">เปิดเจรจา</button>
+    </div>
+    <div class="card">
+      <div style="font-size:24px;margin-bottom:5px;">📜</div>
+      <div style="font-family:'Rajdhani',sans-serif;font-weight:700;color:var(--gold);">ต่อสัญญา</div>
+      <div class="small" id="contract-info" style="margin:4px 0;">—</div>
+      <button class="btn btn-dark" style="width:100%;margin-top:8px;" onclick="doExtend()">ต่อสัญญา +1 ปี</button>
+    </div>
+  </div>
+</div>
+
+<!-- 👥 PVP ONLINE -->
+<div class="panel" id="panel-pvp">
+  <div class="sec">👥 ประลองออนไลน์</div>
+
+  <!-- ท้าผู้เล่นอื่น -->
+  <div class="card" style="margin-bottom:12px;">
+    <div class="ct">📤 ท้าผู้เล่นอื่น</div>
+    <div class="small" style="margin-bottom:8px;">โพสต์โปรไฟล์นักมวยของคุณในระบบ — ผู้เล่นอื่นจะเห็นและท้าประลองได้</div>
+    <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;">
+      <div style="flex:1;min-width:150px;">
+        <div class="inp-label">ข้อความท้าทาย</div>
+        <input class="inp" id="pvp-taunt" placeholder="เช่น ใครกล้ามาสู้!" maxlength="30" style="margin-bottom:0;">
+      </div>
+      <button class="btn btn-purple" onclick="postChallenge()">📢 โพสต์ท้าประลอง</button>
+    </div>
+  </div>
+
+  <!-- รายการท้าทาย -->
+  <div class="sec">⚔️ คำท้าทายจากผู้เล่นอื่น</div>
+  <div class="small" style="margin-bottom:8px;">กด "รับท้า" เพื่อประลอง — ระบบจำลองการชกโดยใช้สถิตินักมวยจริง</div>
+  <div id="pvp-list"><div class="small" style="padding:14px;text-align:center;">กำลังโหลด...</div></div>
+
+  <!-- ผลประลอง PVP -->
+  <div class="sec" style="margin-top:14px;">ผลการประลอง</div>
+  <div id="pvp-history-list"><div class="small" style="padding:10px;text-align:center;">ยังไม่มีผลประลอง</div></div>
+</div>
+
+<!-- 🏋️ GYM -->
+<div class="panel" id="panel-gym">
+  <div class="sec">อัปเกรดยิม</div>
+  <div class="card" style="margin-bottom:12px;">
+    <div style="display:flex;align-items:center;gap:16px;">
+      <div>
+        <div style="font-family:'Bebas Neue',sans-serif;font-size:32px;color:var(--gold);line-height:1;" id="gym-fame-big">0</div>
+        <div class="small">ชื่อเสียงยิม</div>
+      </div>
+      <div>
+        <div class="small">ระดับ: <span id="gym-level" style="color:var(--gold);">—</span></div>
+        <div class="small">ชนะ: <span id="gym-wins" style="color:var(--green);">0</span> ไฟต์</div>
+        <div class="small">ผู้จัดการ: <span id="gym-mgr" style="color:var(--text);">—</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="g2" id="upgrade-grid"></div>
+</div>
+
+<!-- 🏆 LEADERBOARD -->
+<div class="panel" id="panel-board">
+  <div class="sec">🌏 อันดับโลก — ยิม</div>
+  <div class="card" style="margin-bottom:12px;">
+    <div class="small" style="margin-bottom:8px;">อัปเดตแบบ Real-time จาก Firebase</div>
+    <div id="lb-gym"><div class="small" style="padding:12px;text-align:center;">กำลังโหลด...</div></div>
+  </div>
+  <div class="sec">🥊 อันดับโลก — นักมวย</div>
+  <div class="card">
+    <div id="lb-boxer"><div class="small" style="padding:12px;text-align:center;">กำลังโหลด...</div></div>
+  </div>
+</div>
+
+<!-- 📋 HISTORY -->
+<div class="panel" id="panel-history">
+  <div class="sec">ประวัติการชก</div>
+  <div id="history-list"><div class="small" style="padding:20px;text-align:center;">ยังไม่มีประวัติ</div></div>
+</div>
+
+</div><!-- content -->
+</div><!-- body -->
+</div><!-- app -->
+
+<!-- FIGHT MODAL -->
+<div class="mover" id="fight-modal">
+<div class="mdl" style="max-width:560px;width:96%;">
+  <div class="mclose" onclick="closeFight()">✕</div>
+  <h2 id="fight-title">⚔️ การต่อสู้</h2>
+  <div class="fdsp">
+    <div class="fctr ours">
+      <div class="fn2" id="f-our-n">—</div>
+      <div class="small" id="f-our-nat">—</div>
+      <div class="fhpw"><div class="fhpb" id="f-our-hp" style="width:100%"></div></div>
+      <div class="small" id="f-our-hpl" style="margin-top:2px;">100/100</div>
+      <span class="pill pb" id="f-our-st" style="margin-top:4px;display:inline-block;">ST 100</span>
+    </div>
+    <div class="vsb">VS</div>
+    <div class="fctr them">
+      <div class="fn2" id="f-en-n">—</div>
+      <div class="small" id="f-en-nat">—</div>
+      <div class="fhpw"><div class="fhpb" id="f-en-hp" style="width:100%"></div></div>
+      <div class="small" id="f-en-hpl" style="margin-top:2px;">100/100</div>
+      <span class="pill pr" id="f-en-st" style="margin-top:4px;display:inline-block;">ST 100</span>
+    </div>
+  </div>
+  <div style="text-align:center;margin-bottom:8px;display:flex;gap:6px;justify-content:center;flex-wrap:wrap;">
+    <span class="pill pgo" id="round-disp">ยก 1/12</span>
+    <span class="pill pp" id="wc-disp">—</span>
+    <span class="pill pt" id="pvp-disp" style="display:none;">⚡ PVP</span>
+  </div>
+  <div class="flog" id="fight-log"></div>
+  <div style="display:flex;gap:8px;margin-top:10px;justify-content:center;flex-wrap:wrap;">
+    <button class="btn btn-gold" id="fnext" onclick="fightNext()">▶ ถัดไป</button>
+    <button class="btn btn-dark" id="fauto" onclick="fightAuto()">⚡ อัตโนมัติ</button>
+    <button class="btn btn-dark" id="fclose" style="display:none;" onclick="closeFight()">✕ ปิด</button>
+  </div>
+</div>
+</div>
+
+<!-- MATCH MODAL -->
+<div class="mover" id="match-modal">
+<div class="mdl">
+  <div class="mclose" onclick="document.getElementById('match-modal').classList.remove('show')">✕</div>
+  <h2>📋 รายละเอียดคู่ต่อสู้</h2>
+  <div id="match-modal-body"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">
+    <button class="btn btn-dark" onclick="document.getElementById('match-modal').classList.remove('show')">ยกเลิก</button>
+    <button class="btn btn-gold" id="accept-btn">✅ รับไฟต์</button>
+  </div>
+</div>
+</div>
+
+<!-- RETIRE -->
+<div id="retire">
+<div id="ret-box">
+  <div style="font-size:52px;margin-bottom:10px;" id="ret-emoji">🥊</div>
+  <div style="font-family:'Bebas Neue',sans-serif;font-size:32px;letter-spacing:4px;color:var(--gold);margin-bottom:12px;" id="ret-title">แขวนนวม</div>
+  <div style="font-size:12px;line-height:1.9;color:var(--dim2);text-align:left;margin-bottom:16px;" id="ret-bio"></div>
+  <button class="btn btn-gold" style="width:100%;padding:10px;" onclick="newBoxer()">🆕 เริ่มกับนักมวยคนต่อไป</button>
+</div>
+</div>
+
+<div id="notif"></div>
+
+<script>
+// ════════════════════════════════════════
+// DATA
+// ════════════════════════════════════════
+const WEIGHT_CLASSES = [
+  {id:'light',   name:'รุ่นเบา',       en:'Lightweight',   min:48, max:61,  color:'#2ab8b0', icon:'🪶', bonus:{agility:10,accuracy:8,power:-4}},
+  {id:'middle',  name:'รุ่นกลาง',      en:'Middleweight',  min:61, max:72,  color:'#4a9fd4', icon:'⚖️', bonus:{agility:4,accuracy:4,power:4}},
+  {id:'heavy',   name:'รุ่นหนัก',      en:'Heavyweight',   min:72, max:90,  color:'#d4783a', icon:'🔥', bonus:{power:8,endurance:6,agility:-4}},
+  {id:'superheavy',name:'ซูเปอร์เฮฟ', en:'Super Heavy',   min:90, max:130, color:'#d63b3b', icon:'💥', bonus:{power:14,endurance:10,agility:-10,accuracy:-4}},
+];
+
+const NATS = [
+  {name:'ไทย',      flag:'🇹🇭', bonus:{agility:8,accuracy:6},         style:'มวยไทยดั้งเดิม'},
+  {name:'อเมริกัน', flag:'🇺🇸', bonus:{power:8,endurance:5},          style:'เชิงรุกหนัก'},
+  {name:'คิวบา',    flag:'🇨🇺', bonus:{agility:10,accuracy:8},        style:'เทคนิคสูง'},
+  {name:'เม็กซิกัน',flag:'🇲🇽', bonus:{endurance:10,power:6},         style:'ทนทานอึด'},
+  {name:'ฟิลิปปินส์',flag:'🇵🇭',bonus:{agility:8,accuracy:10},       style:'เร็วและแม่น'},
+  {name:'รัสเซีย',  flag:'🇷🇺', bonus:{power:10,endurance:8},         style:'แข็งแกร่ง'},
+  {name:'คาซัค',    flag:'🇰🇿', bonus:{power:8,agility:6},            style:'ทรงพลัง'},
+  {name:'ไอร์แลนด์',flag:'🇮🇪', bonus:{endurance:8,power:7},          style:'ไม่ถอย'},
+  {name:'ญี่ปุ่น',  flag:'🇯🇵', bonus:{accuracy:10,agility:7},        style:'มีวินัยสูง'},
+  {name:'ยูเครน',   flag:'🇺🇦', bonus:{power:9,accuracy:6},           style:'ศิลปินมวย'},
+];
+
+const FOOD_MENU = [
+  {id:'chicken', icon:'🍗', name:'ไก่ต้ม',     price:200,  wt:0.3, stat:{endurance:2},        desc:'โปรตีนสูง'},
+  {id:'steak',   icon:'🥩', name:'สเต็กวัว',   price:500,  wt:0.8, stat:{power:3},            desc:'พลังงานสูง'},
+  {id:'rice',    icon:'🍚', name:'ข้าวผัด',    price:100,  wt:0.5, stat:{stamina:5},          desc:'คาร์บชาร์จ'},
+  {id:'ramen',   icon:'🍜', name:'ราเมน',      price:250,  wt:1.0, stat:{endurance:1,stamina:3},desc:'อ้วนง่าย'},
+  {id:'burger',  icon:'🍔', name:'เบอร์เกอร์', price:350,  wt:1.5, stat:{power:2,endurance:1},desc:'อ้วนเร็ว'},
+  {id:'pizza',   icon:'🍕', name:'พิซซ่า',    price:450,  wt:2.2, stat:{stamina:5,power:1},  desc:'อ้วนมาก'},
+  {id:'salad',   icon:'🥗', name:'สลัด',      price:150,  wt:0.1, stat:{agility:2},          desc:'เบา+ไหวพริบ'},
+  {id:'protein', icon:'🥤', name:'โปรตีนเชค', price:600,  wt:0.4, stat:{power:3,endurance:2},desc:'เสริม stat'},
+  {id:'sushi',   icon:'🍣', name:'ซูชิ',      price:400,  wt:0.3, stat:{accuracy:3,agility:1},desc:'บำรุงสมาธิ'},
+];
+
+const TRAIN_MENU = [
+  {id:'run',    icon:'🏃', name:'วิ่ง',        desc:'Stamina & Endurance', st:8,  gains:{stamina:5,endurance:3},                  risk:4},
+  {id:'bag',    icon:'🥊', name:'ชกกระสอบ',   desc:'Power & Accuracy',    st:12, gains:{power:4,accuracy:3},                     risk:8},
+  {id:'weight', icon:'🏋️', name:'ยกเวท',       desc:'Power & Endurance',   st:15, gains:{power:5,endurance:4},                    risk:12},
+  {id:'spar',   icon:'🤼', name:'ลงนวม',       desc:'ทุกด้าน เสี่ยงสูง',  st:20, gains:{power:3,accuracy:4,agility:3,endurance:3},risk:25},
+  {id:'foot',   icon:'👟', name:'ฝึกเท้า',     desc:'Agility & Stamina',   st:10, gains:{agility:5,stamina:3},                    risk:4},
+  {id:'combo',  icon:'⚡', name:'ฝึกคอมโบ',   desc:'Accuracy & Agility',  st:13, gains:{accuracy:5,agility:4},                   risk:7},
+];
+const REST_MENU = [
+  {id:'sleep',   icon:'😴', name:'นอนพัก',  desc:'ฟื้น Stamina',   days:1,    rs:22, ri:5},
+  {id:'holiday', icon:'🏖️', name:'พักร้อน', desc:'ฟื้นฟูเต็มที่',  days:'3-7',rs:100,ri:35},
+  {id:'massage', icon:'💆', name:'นวดบำบัด',desc:'รักษาบาดเจ็บ',  days:2,    rs:12, ri:50},
+];
+
+const GYM_UPG = [
+  {id:'equip', icon:'🏋️', name:'อุปกรณ์ฝึก',    desc:'+10% ผลฝึกต่อระดับ',         max:5, base:5000},
+  {id:'nutri', icon:'🥗', name:'โภชนาการ',        desc:'+15% ฟื้น Stamina',          max:5, base:8000},
+  {id:'med',   icon:'🏥', name:'ห้องแพทย์',       desc:'-10% เสี่ยงบาดเจ็บ',         max:5, base:10000},
+  {id:'gear',  icon:'🛡️', name:'อุปกรณ์ป้องกัน', desc:'-5% ดาเมจรับต่อระดับ',       max:5, base:7000},
+  {id:'coach', icon:'👨‍🏫',name:'โค้ช',            desc:'+8% ผลฝึกทุกอย่าง',         max:3, base:15000},
+  {id:'lounge',icon:'🛋️', name:'ห้องพัก',         desc:'+20% ฟื้นบาดเจ็บ',           max:3, base:12000},
+  {id:'sauna', icon:'🧖', name:'ซาวน่า',          desc:'-0.5kg/ใช้ ลดน้ำหนักเร็วขึ้น',max:3,base:8000},
+  {id:'kitchen',icon:'🍳',name:'ครัวยิม',         desc:'-15% ราคาอาหาร',             max:3, base:6000},
+];
+
+const RANKS = [
+  {name:'มือใหม่',          prize:2000,   lvl:30, rounds:4},
+  {name:'สมัครเล่น B',      prize:5000,   lvl:40, rounds:6},
+  {name:'สมัครเล่น A',      prize:10000,  lvl:50, rounds:8},
+  {name:'โปร B',             prize:20000,  lvl:60, rounds:10},
+  {name:'โปร A',             prize:40000,  lvl:70, rounds:12},
+  {name:'ชิงแชมป์ภาค',      prize:80000,  lvl:75, rounds:12},
+  {name:'ชิงแชมป์ประเทศ',   prize:150000, lvl:80, rounds:12},
+  {name:'ชิงแชมป์เอเชีย',   prize:300000, lvl:85, rounds:12},
+  {name:'ชิงแชมป์โลก',      prize:1000000,lvl:90, rounds:12},
+];
+
+const INJURIES=['ข้อมือหัก','ซี่โครงร้าว','ตาบวม','จมูกหัก','กล้ามเนื้อฉีก','แผลที่คิ้ว','เคล็ดขัดยอก','บาดเจ็บไหล่'];
+const FN=['มานัส','สมชาย','วีระ','ธนกร','อภิชาต','กฤษณะ','ชาติชาย','ประสิทธิ์','บุญมี','สุรชัย','Mike','Tony','Carlos','Dmitri','Pablo','Shintaro','Manny','Ryan','Tyson','Jake'];
+const LN=['ก้าวหน้า','มั่นคง','แกร่งกล้า','ยิ่งใหญ่','ไม่แพ้','เหล็กกล้า','ทองคำ','สีดา','Rodriguez','Ivanov','Martinez','Johnson','Murphy','Tanaka','Garcia'];
+const NICK=['Iron','Thunder','Stone','Fire','Shadow','Gold','Steel','Ghost','Diamond','Wild'];
+const NICK2=['Fist','Jaw','Wall','Snake','Tiger','Dragon','Hammer','Bull','Storm','Blade'];
+const EMOJIS=['🥊','💪','⚡','🔥','🎯','💎','🦁','🐯','🦅','🔱'];
+
+// ════════════════════════════════════════
+// STATE
+// ════════════════════════════════════════
+let G = {
+  money:50000, day:1, month:1, year:1,
+  boxer:null,
+  gymUpg:{equip:0,nutri:0,med:0,gear:0,coach:0,lounge:0,sauna:0,kitchen:0},
+  gymName:'ยิมของฉัน', managerName:'ผู้จัดการ',
+  gymFame:0, gymWins:0,
+  fightHistory:[], pvpHistory:[],
+  pendingFight:null, bribeActive:false,
+};
+
+let CF=null, autoInt=null, matchOpts=null, pvpIncoming=null;
+
+// ════════════════════════════════════════
+// UTILS
+// ════════════════════════════════════════
+const rnd=(a,b)=>Math.floor(Math.random()*(b-a+1))+a;
+const rc=arr=>arr[Math.floor(Math.random()*arr.length)];
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+const fm=n=>'฿ '+n.toLocaleString();
+const fmtD=()=>`วัน ${G.day} เดือน ${G.month} ปีที่ ${G.year}`;
+
+function getWC(kg) {
+  for(const w of WEIGHT_CLASSES) if(kg>=w.min&&kg<=w.max) return w;
+  if(kg<WEIGHT_CLASSES[0].min) return {...WEIGHT_CLASSES[0],name:'ต่ำกว่ารุ่นเบา'};
+  return {...WEIGHT_CLASSES[WEIGHT_CLASSES.length-1],name:'เกินซูเปอร์เฮฟ'};
+}
+
+function advDay(n=1){
+  G.day+=n;
+  while(G.day>30){G.day-=30;G.month++;}
+  while(G.month>12){G.month-=12;G.year++;doAge();}
+  if(G.pendingFight&&!G.pendingFight.fought){
+    G.pendingFight.daysLeft-=n;
+    if(G.pendingFight.daysLeft<=0) startFight(G.pendingFight);
+  }
+  checkEnd();
+  document.getElementById('date-hdr').textContent=fmtD();
+  renderSidebar();
+}
+function doAge(){
+  const b=G.boxer;b.age++;
+  if(b.age>=30){
+    const p=Math.floor((b.age-28)*.6);
+    ['endurance','power','agility','accuracy'].forEach(s=>b[s]=Math.max(1,b[s]-p));
+    log(`🕰️ ${b.name} อายุ ${b.age} — สเตตัสลด`,'warn');
+  }
+}
+function checkEnd(){
+  const b=G.boxer;if(!b||b.retired)return;
+  if(b.age>=b.retireAge||(b.careerWins+b.careerLosses)>=b.maxFights) retire('แขวนนวม');
+}
+
+function log(msg,type=''){
+  const el=document.getElementById('log-box');
+  const d=document.createElement('div');d.className='le '+(type||'');d.textContent=msg;
+  el.appendChild(d);el.scrollTop=el.scrollHeight;
+}
+function notif(msg,type=''){
+  const c=document.getElementById('notif');
+  const d=document.createElement('div');d.className='ni '+(type||'');d.textContent=msg;
+  c.appendChild(d);setTimeout(()=>d.remove(),4200);
+}
+
+// ════════════════════════════════════════
+// SETUP
+// ════════════════════════════════════════
+function startSetup(){
+  const gn=document.getElementById('setup-gym').value.trim();
+  const mn=document.getElementById('setup-manager').value.trim();
+  if(!gn||!mn){notif('กรุณาใส่ชื่อยิมและชื่อผู้จัดการ','bad');return;}
+  G.gymName=gn;G.managerName=mn;
+  document.getElementById('gym-hdr').textContent=gn;
+  document.getElementById('gym-mgr').textContent=mn;
+  document.getElementById('setup-overlay').style.display='none';
+  initBoxer();
+}
+
+let fbCheckInt=setInterval(()=>{
+  const ready=window._fbReady&&window._fbReady();
+  const st=document.getElementById('fb-setup-status');
+  if(st) st.textContent=ready?'🟢 Firebase พร้อม — สามารถเล่นออนไลน์ได้':'🔴 Firebase ยังไม่ได้ตั้งค่า — เล่น Offline ได้เช่นกัน';
+},1000);
+
+// ════════════════════════════════════════
+// BOXER
+// ════════════════════════════════════════
+function makeBoxer(){
+  const nat=rc(NATS);
+  const wc=rc(WEIGHT_CLASSES);
+  const base=rnd(30,52);
+  return {
+    name:`${rc(FN)} ${rc(LN)}`,
+    nationality:nat, emoji:rc(EMOJIS),
+    age:rnd(18,24), retireAge:rnd(30,36), maxFights:rnd(25,40),
+    weight:Math.round((rnd(wc.min*10,wc.max*10)/10)*10)/10,
+    endurance:clamp(base+rnd(-5,5)+(nat.bonus.endurance||0),20,70),
+    power:clamp(base+rnd(-5,5)+(nat.bonus.power||0),20,70),
+    agility:clamp(base+rnd(-5,5)+(nat.bonus.agility||0),20,70),
+    accuracy:clamp(base+rnd(-5,5)+(nat.bonus.accuracy||0),20,70),
+    stamina:100,maxStamina:100,hp:100,maxHp:100,
+    fame:0,rank:0,injuries:[],
+    careerWins:0,careerLosses:0,careerDraws:0,
+    contractYears:3,totalKOs:0,retired:false,
+  };
+}
+
+function initBoxer(){
+  G.boxer=makeBoxer();
+  const b=G.boxer;
+  const wc=getWC(b.weight);
+  log(`🥊 ${b.name} ${b.nationality.flag} | อายุ ${b.age} | ${wc.name} ${b.weight}kg`,'gold');
+  log(`สไตล์: ${b.nationality.style} | แขวนนวมอายุ ${b.retireAge}`,'info');
+  renderAll();
+}
+
+// ════════════════════════════════════════
+// RENDER
+// ════════════════════════════════════════
+function renderAll(){
+  renderSidebar();renderBoxer();renderTraining();renderFood();
+  renderMatches();renderGym();renderHistory();renderPvpHistory();
+  document.getElementById('money-hdr').textContent=fm(G.money);
+  document.getElementById('gym-hdr').textContent=G.gymName;
+  document.getElementById('gymfame-hdr').textContent=G.gymFame;
+}
+
+function renderSidebar(){
+  const b=G.boxer;if(!b)return;
+  const wc=getWC(b.weight);
+  document.getElementById('sb-ava').textContent=b.emoji;
+  document.getElementById('sb-name').textContent=b.name;
+  document.getElementById('sb-sub').textContent=`${b.nationality.flag} ${b.nationality.name} | อายุ ${b.age} | ${RANKS[b.rank].name}`;
+  document.getElementById('sb-wc').innerHTML=`<span class="wb" style="color:${wc.color};border:1px solid ${wc.color}44;background:${wc.color}11;font-size:10px;">${wc.icon}${wc.name} ${b.weight}kg</span>`;
+  document.getElementById('sb-rec').textContent=`${b.careerWins}W-${b.careerLosses}L-${b.careerDraws}D`;
+
+  [['end','endurance',100],['pow','power',100],['agi','agility',100],['acc','accuracy',100],['stam','stamina',b.maxStamina]].forEach(([k,sk,mx])=>{
+    document.getElementById(`b-${k}`).style.width=`${(b[sk]/mx)*100}%`;
+    document.getElementById(`v-${k}`).textContent=b[sk];
+  });
+  const maxW=130;
+  document.getElementById('b-wt').style.width=`${(b.weight/maxW)*100}%`;
+  document.getElementById('v-wt').textContent=b.weight;
+
+  const stars=Math.min(5,Math.floor(b.fame/20));
+  document.getElementById('sb-fame').textContent='★'.repeat(stars)+'☆'.repeat(5-stars);
+  document.getElementById('sb-inj').innerHTML=b.injuries.length?b.injuries.map(i=>`<span class="pill pr" style="display:inline-block;margin:1px;">${i}</span>`).join(''):'<span class="small">ไม่มี</span>';
+  const pf=G.pendingFight;
+  const nxt=document.getElementById('sb-next');
+  if(pf&&!pf.fought){nxt.innerHTML=`⚔️ <b>${pf.opponent.name}</b><br>อีก <b style="color:${pf.daysLeft<=7?'var(--red)':'var(--gold)'}">${pf.daysLeft}</b> วัน`;}
+  else nxt.textContent='ไม่มีไฟต์ที่นัด';
+}
+
+function renderBoxer(){
+  const b=G.boxer;if(!b)return;
+  const wc=getWC(b.weight);
+  document.getElementById('bp-ava').textContent=b.emoji;
+  document.getElementById('bp-name').textContent=b.name;
+  document.getElementById('bp-nat').textContent=`${b.nationality.flag} ${b.nationality.name} • ${b.nationality.style}`;
+  document.getElementById('bp-rec').textContent=`${b.careerWins}W-${b.careerLosses}L-${b.careerDraws}D`;
+  document.getElementById('bp-badges').innerHTML=
+    `<span class="pill pgo">${RANKS[b.rank].name}</span>
+     <span class="wb" style="color:${wc.color};border:1px solid ${wc.color}44;background:${wc.color}11;">${wc.icon} ${wc.name}</span>
+     ${b.totalKOs>0?`<span class="pill pr">💥 KO ${b.totalKOs}</span>`:''}`;
+  document.getElementById('bp-info').innerHTML=
+    `<div>🎂 อายุ <b>${b.age}</b> ปี</div><div>🎓 แขวนนวมที่ <b>${b.retireAge}</b></div>
+     <div>📜 สัญญา <b>${b.contractYears}</b> ปี</div><div>⚖️ <b>${b.weight}</b> kg</div><div>⭐ <b>${b.fame}</b></div>`;
+  let st='';
+  if(b.stamina<30) st+='<span class="pill pr" style="display:block;margin-bottom:3px;">🔴 เหนื่อยมาก</span>';
+  else if(b.stamina<60) st+='<span class="pill po" style="display:block;margin-bottom:3px;">🟡 พักผ่อนด้วย</span>';
+  else st+='<span class="pill pg" style="display:block;margin-bottom:3px;">🟢 พร้อม</span>';
+  if(b.injuries.length) st+='<span class="pill pr" style="display:block;margin-bottom:3px;">🤕 บาดเจ็บ</span>';
+  document.getElementById('bp-status').innerHTML=st||'<span class="small">—</span>';
+
+  const sc={endurance:'#4a9fd4',power:'#d63b3b',agility:'#3db87a',accuracy:'#c9a84c',stamina:'#7c5cbf'};
+  const sn={endurance:'ความอึด',power:'พลัง',agility:'ไหวพริบ',accuracy:'แม่นยำ',stamina:'สเตมิน่า'};
+  document.getElementById('bp-stats').innerHTML=Object.entries(sn).map(([k,n])=>{
+    const mx=k==='stamina'?b.maxStamina:100;
+    return `<div class="sr" style="margin-bottom:9px;">
+      <div class="sl" style="width:90px;">${n}</div>
+      <div class="sw" style="height:10px;"><div class="sf" style="width:${(b[k]/mx)*100}%;background:${sc[k]};height:100%;"></div></div>
+      <div class="sv" style="font-size:13px;width:30px;">${b[k]}</div></div>`;
+  }).join('');
+
+  document.getElementById('wc-card').innerHTML=WEIGHT_CLASSES.map(w=>{
+    const in_range=b.weight>=w.min&&b.weight<=w.max;
+    return `<div style="display:flex;align-items:center;gap:10px;padding:7px;border-radius:4px;
+      background:${in_range?w.color+'15':'transparent'};border:1px solid ${in_range?w.color+'40':w.color+'15'};margin-bottom:5px;">
+      <span style="font-size:18px;">${w.icon}</span>
+      <span class="wb" style="color:${w.color};border:1px solid ${w.color}44;background:${w.color}11;">${w.name}</span>
+      <span class="small">${w.min}–${w.max} kg</span>
+      <span class="small" style="margin-left:auto;">${Object.entries(w.bonus).map(([k,v])=>`${k[0].toUpperCase()}${v>0?'+'+v:v}`).join(' ')}</span>
+      ${in_range?'<span class="pill pg">✅ รุ่นนี้</span>':''}
+    </div>`;
+  }).join('');
+
+  document.getElementById('bp-inj').innerHTML=b.injuries.length?b.injuries.map(i=>`<span class="pill pr" style="margin:2px;display:inline-block;">${i}</span>`).join(''):'<span class="small">ไม่มีบาดเจ็บ</span>';
+}
+
+function renderTraining(){
+  const b=G.boxer;
+  const gb=1+(G.gymUpg.equip*.1)+(G.gymUpg.coach*.08);
+  const ir=G.gymUpg.med*.1;
+  document.getElementById('train-grid').innerHTML=TRAIN_MENU.map(t=>{
+    const dis=!b||b.stamina<t.st;
+    const gs=Object.entries(t.gains).map(([k,v])=>`+${Math.ceil(v*gb)}${k[0].toUpperCase()}`).join(' ');
+    return `<div class="tbtn${dis?' tdis':''}" onclick="doTrain('${t.id}')">
+      <div class="ti">${t.icon}</div><span class="tn">${t.name}</span>
+      <div class="td">${t.desc}</div><div class="tg">${gs}</div>
+      <div class="tc">⚡-${t.st} | เสี่ยง ${Math.max(1,Math.round(t.risk-ir*100))}%</div></div>`;
+  }).join('');
+  document.getElementById('rest-grid').innerHTML=REST_MENU.map(r=>{
+    const rb=1+(G.gymUpg.nutri*.15)+(G.gymUpg.lounge*.20);
+    return `<div class="tbtn" onclick="doRest('${r.id}')">
+      <div class="ti">${r.icon}</div><span class="tn">${r.name}</span>
+      <div class="td">${r.desc}</div>
+      <div class="tg">⚡+${Math.min(100,Math.floor(r.rs*rb))} 💊${r.ri}%</div>
+      <div class="tc">📅 ${r.days} วัน</div></div>`;
+  }).join('');
+}
+
+function renderFood(){
+  const b=G.boxer;if(!b)return;
+  const wc=getWC(b.weight);
+  document.getElementById('food-wt').textContent=b.weight;
+  document.getElementById('food-wc-badge').innerHTML=`<span class="wb" style="color:${wc.color};border:1px solid ${wc.color}44;background:${wc.color}11;font-size:12px;">${wc.icon} ${wc.name} (${wc.min}–${wc.max}kg)</span>`;
+  const margin=wc.max-b.weight;
+  document.getElementById('food-wc-hint').textContent=margin>0?`เหลือพื้นที่ ${margin.toFixed(1)}kg`:`⚠️ เกินรุ่น ${Math.abs(margin).toFixed(1)}kg!`;
+  const disc=G.gymUpg.kitchen*.15;
+  document.getElementById('food-grid').innerHTML=FOOD_MENU.map(f=>{
+    const price=Math.floor(f.price*(1-disc));
+    const canAfford=G.money>=price;
+    const ss=Object.entries(f.stat).map(([k,v])=>`+${v}${k[0].toUpperCase()}`).join(' ');
+    return `<div class="tbtn${!canAfford?' tdis':''}" onclick="eatFood('${f.id}')" style="text-align:center;">
+      <div style="font-size:26px;margin-bottom:3px;">${f.icon}</div>
+      <span class="tn">${f.name}</span>
+      <div class="td">${f.desc}</div>
+      <div class="tg">${ss} | +${f.wt}kg</div>
+      <div style="color:var(--gold);font-family:'Rajdhani',sans-serif;font-weight:700;font-size:11px;margin-top:3px;">${fm(price)}</div>
+    </div>`;
+  }).join('');
+}
+
+function renderMatches(){
+  const b=G.boxer;if(!b)return;
+  document.getElementById('contract-info').textContent=`เหลือ ${b.contractYears} ปี | ต่อ: ${fm(2000*Math.pow(2,4-b.contractYears))}`;
+  const pi=document.getElementById('pending-info');
+  if(G.pendingFight&&!G.pendingFight.fought){
+    pi.style.display='block';
+    document.getElementById('pending-content').innerHTML=`
+      <div><b>${G.pendingFight.opponent.name}</b> ${G.pendingFight.opponent.nationality.flag}</div>
+      <div class="small">อีก <b style="color:var(--red)">${G.pendingFight.daysLeft}</b> วัน | ${fm(G.pendingFight.prize)}</div>
+      <button class="btn btn-gold" style="margin-top:8px;" onclick="startFight(G.pendingFight)">⚔️ เริ่มต่อสู้เลย</button>`;
+    document.getElementById('match-list').innerHTML='';return;
+  }
+  pi.style.display='none';
+  const opts=[];
+  for(let i=0;i<4;i++){
+    const lm=[0.75,0.9,1.0,1.15][i];const pm=[0.7,1.0,1.3,2.0][i];
+    const diff=['ง่าย','ปานกลาง','ยาก','โคตรยาก'][i];
+    const dc=['pg','pgo','po','pr'][i];
+    const opp=makeOpp(b.rank,lm,b.weight);
+    opts.push({opp,prize:Math.floor(RANKS[b.rank].prize*pm),days:rnd(14,30),diff,dc,rank:b.rank});
+  }
+  matchOpts=opts;
+  const wc=getWC(b.weight);
+  document.getElementById('match-list').innerHTML=opts.map((o,i)=>{
+    const owc=getWC(o.opp.weight||65);
+    return `<div class="mcrd" onclick="openMatchModal(${i})">
+      <div style="font-size:28px;">${o.opp.emoji}</div>
+      <div style="flex:1;">
+        <div style="color:var(--red);font-size:9px;font-family:'Rajdhani',sans-serif;letter-spacing:3px;">VS</div>
+        <div style="font-weight:700;font-size:13px;">${o.opp.name} ${o.opp.nationality.flag}</div>
+        <div class="small">${RANKS[o.rank].name} | <span class="pill ${o.dc}">${o.diff}</span>
+          <span class="wb" style="color:${owc.color};border:1px solid ${owc.color}44;background:${owc.color}11;margin-left:4px;">${owc.icon}${owc.name}</span></div>
+      </div>
+      <div style="text-align:right;">
+        <div style="font-family:'Rajdhani',sans-serif;font-weight:700;color:var(--gold);">${fm(o.prize)}</div>
+        <div class="small">📅 ${o.days} วัน | ${RANKS[o.rank].rounds} ยก</div>
+      </div></div>`;
+  }).join('');
+}
+
+function renderGym(){
+  document.getElementById('gym-fame-big').textContent=G.gymFame;
+  const lvl=['มือใหม่','กำลังโต','มีชื่อเสียง','ยิมดัง','ยิมชั้นนำ'][Math.min(4,Math.floor(G.gymFame/20))];
+  document.getElementById('gym-level').textContent=lvl;
+  document.getElementById('gym-wins').textContent=G.gymWins;
+  document.getElementById('gym-mgr').textContent=G.managerName;
+  document.getElementById('upgrade-grid').innerHTML=GYM_UPG.map(u=>{
+    const lv=G.gymUpg[u.id]||0;const mx=lv>=u.max;
+    const cost=u.base*Math.pow(2,lv);
+    const dots=Array.from({length:u.max},(_,i)=>`<div class="udot${i<lv?' on':''}"></div>`).join('');
+    return `<div class="ucrd${mx?' umx':''}" onclick="buyUpg('${u.id}',${cost})">
+      <div style="font-size:24px;">${u.icon}</div>
+      <div style="font-family:'Rajdhani',sans-serif;font-weight:700;color:var(--gold);font-size:12px;letter-spacing:1px;">${u.name}</div>
+      <div class="small" style="margin-top:3px;">${u.desc}</div>
+      <div class="ulvl">${dots}</div>
+      <div style="font-family:'Rajdhani',sans-serif;font-weight:700;color:var(--green);font-size:11px;margin-top:6px;">${mx?'✅ MAX':fm(cost)}</div>
+    </div>`;
+  }).join('');
+}
+
+function renderHistory(){
+  const el=document.getElementById('history-list');
+  if(!G.fightHistory.length){el.innerHTML='<div class="small" style="padding:20px;text-align:center;">ยังไม่มีประวัติ</div>';return;}
+  el.innerHTML=[...G.fightHistory].reverse().map(f=>`
+    <div class="card" style="margin-bottom:8px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div>
+          <span class="pill ${f.result==='win'?'pg':f.result==='loss'?'pr':'pb'}">${f.result==='win'?'✅ ชนะ':f.result==='loss'?'❌ แพ้':'🤝 เสมอ'}</span>
+          ${f.byKO?'<span class="pill pr" style="margin-left:4px;">KO</span>':''}
+          ${f.pvp?'<span class="pill pp" style="margin-left:4px;">PVP</span>':''}
+          <b style="margin-left:8px;font-size:13px;">${f.opponent}</b>
+        </div>
+        <div class="small">${f.date}</div>
+      </div>
+      <div class="small" style="margin-top:5px;">${f.rank||'PVP'} | ${f.result==='win'?fm(f.prize)+' (ได้รับ)':'ไม่ได้รับ'}</div>
+    </div>`).join('');
+}
+
+function renderPvpHistory(){
+  const el=document.getElementById('pvp-history-list');
+  const h=G.pvpHistory||[];
+  if(!h.length){el.innerHTML='<div class="small" style="padding:10px;text-align:center;">ยังไม่มีผลประลอง</div>';return;}
+  el.innerHTML=[...h].reverse().map(p=>`
+    <div class="card-sm" style="margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;">
+      <div>
+        <span class="pill ${p.result==='win'?'pg':'pr'}">${p.result==='win'?'✅ ชนะ':'❌ แพ้'}</span>
+        <b style="margin-left:8px;">${p.oppName}</b>
+        ${p.byKO?'<span class="pill pr" style="margin-left:4px;">KO</span>':''}
+      </div>
+      <div class="small">${p.gymName}</div>
+    </div>`).join('');
+}
+
+// ════════════════════════════════════════
+// ACTIONS
+// ════════════════════════════════════════
+function doTrain(id){
+  const b=G.boxer;const t=TRAIN_MENU.find(x=>x.id===id);
+  if(!b||b.stamina<t.st){notif('สเตมิน่าไม่พอ','bad');return;}
+  b.stamina=Math.max(0,b.stamina-t.st);
+  const gb=1+(G.gymUpg.equip*.1)+(G.gymUpg.coach*.08);
+  const ir=G.gymUpg.med*.1;
+  let msgs=[];
+  Object.entries(t.gains).forEach(([sk,v])=>{
+    const gain=Math.ceil(v*gb*(1+rnd(-2,2)/10));
+    const before=b[sk];
+    b[sk]=Math.min(sk==='stamina'?b.maxStamina:99,b[sk]+gain);
+    msgs.push(`${sk[0].toUpperCase()}+${b[sk]-before}`);
+  });
+  if(Math.random()<Math.max(0,(t.risk-ir*100)/100)&&b.injuries.length<3){
+    const inj=rc(INJURIES);if(!b.injuries.includes(inj)){b.injuries.push(inj);log(`🤕 บาดเจ็บ: ${inj}`,'bad');notif(`บาดเจ็บ! ${inj}`,'bad');}
+  }
+  log(`${t.icon} ${t.name}: ${msgs.join(' ')}`,'good');
+  advDay(1);renderAll();
+}
+
+function doRest(id){
+  const b=G.boxer;const r=REST_MENU.find(x=>x.id===id);
+  const rb=1+(G.gymUpg.nutri*.15)+(G.gymUpg.lounge*.20);
+  const days=typeof r.days==='string'?rnd(3,7):r.days;
+  b.stamina=Math.min(b.maxStamina,b.stamina+Math.floor(r.rs*rb));
+  if(r.ri>0&&b.injuries.length){
+    const hc=(r.ri*rb)/100;b.injuries=b.injuries.filter(()=>Math.random()>hc);
+  }
+  log(`${r.icon} ${r.name} | สเตมิน่า ${b.stamina} | ${days} วัน`,'info');
+  advDay(days);renderAll();
+}
+
+function eatFood(id){
+  const b=G.boxer;const f=FOOD_MENU.find(x=>x.id===id);
+  const disc=G.gymUpg.kitchen*.15;
+  const price=Math.floor(f.price*(1-disc));
+  if(G.money<price){notif('เงินไม่พอ','bad');return;}
+  G.money-=price;
+  b.weight=Math.round((b.weight+f.wt)*10)/10;
+  Object.entries(f.stat).forEach(([sk,v])=>b[sk]=Math.min(sk==='stamina'?b.maxStamina:99,b[sk]+v));
+  const wc=getWC(b.weight);
+  log(`${f.icon} ${f.name} | น้ำหนัก→${b.weight}kg (${wc.name})`,'info');
+  if(b.weight>wc.max) log('⚠️ น้ำหนักเกินรุ่น!','warn');
+  document.getElementById('money-hdr').textContent=fm(G.money);
+  advDay(1);renderAll();
+}
+
+function doFast(){
+  const b=G.boxer;
+  const bonus=G.gymUpg.sauna*.5;
+  const lose=Math.round((rnd(10,25)/10+bonus)*10)/10;
+  b.weight=Math.max(40,Math.round((b.weight-lose)*10)/10);
+  b.stamina=Math.max(5,b.stamina-18);
+  const days=rnd(2,3);
+  log(`🏃 ลดน้ำหนัก -${lose}kg → ${b.weight}kg | ${days} วัน`,'info');
+  advDay(days);renderAll();
+}
+
+// ════════════════════════════════════════
+// OPPONENTS
+// ════════════════════════════════════════
+function makeOpp(rank,lm=1,ourW=65){
+  const nat=rc(NATS);const base=Math.floor(RANKS[rank].lvl*lm);
+  const wc=getWC(ourW);
+  return {
+    name:`${rc(FN)} "${rc(NICK)} ${rc(NICK2)}" ${rc(LN)}`,
+    nationality:nat,emoji:rc(EMOJIS),age:rnd(20,34),
+    weight:Math.round((rnd(wc.min*10,wc.max*10)/10)*10)/10,
+    endurance:clamp(base+rnd(-8,8)+(nat.bonus.endurance||0),20,95),
+    power:clamp(base+rnd(-8,8)+(nat.bonus.power||0),20,95),
+    agility:clamp(base+rnd(-8,8)+(nat.bonus.agility||0),20,95),
+    accuracy:clamp(base+rnd(-8,8)+(nat.bonus.accuracy||0),20,95),
+    stamina:100,maxStamina:100,hp:100,maxHp:100,
+    record:`${rnd(5,40)}W-${rnd(0,10)}L`,
+  };
+}
+
+// ════════════════════════════════════════
+// MATCH MODAL
+// ════════════════════════════════════════
+let _pendingMatchIdx=-1;
+function openMatchModal(i){
+  _pendingMatchIdx=i;const o=matchOpts[i];
+  const owc=getWC(o.opp.weight||65);
+  document.getElementById('match-modal-body').innerHTML=`
+    <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px;">
+      <div class="ava" style="width:60px;height:60px;font-size:30px;">${o.opp.emoji}</div>
+      <div>
+        <div style="font-family:'Bebas Neue',sans-serif;font-size:19px;">${o.opp.name}</div>
+        <div class="small">${o.opp.nationality.flag} ${o.opp.nationality.name} | อายุ ${o.opp.age} | ${o.opp.record}</div>
+        <span class="wb" style="color:${owc.color};border:1px solid ${owc.color}44;background:${owc.color}11;margin-top:3px;display:inline-flex;">${owc.icon} ${owc.name} ${o.opp.weight}kg</span>
+      </div>
+    </div>
+    <div class="div"></div>
+    ${['ความอึด,endurance','พลัง,power','ไหวพริบ,agility','แม่นยำ,accuracy'].map(x=>{
+      const[l,k]=x.split(',');
+      return `<div class="sr" style="margin-bottom:7px;"><div class="sl">${l}</div>
+        <div class="sw"><div class="sf" style="width:${o.opp[k]}%;background:var(--red);"></div></div>
+        <div class="sv">${o.opp[k]}</div></div>`;
+    }).join('')}
+    <div class="div"></div>
+    <div class="g2" style="font-size:12px;gap:6px;">
+      <div>💰 <b style="color:var(--gold);">${fm(o.prize)}</b></div>
+      <div>🥊 ${RANKS[o.rank].rounds} ยก</div>
+      <div>📅 เตรียมตัว ${o.days} วัน</div>
+      <div>⚠️ ความยาก: <b>${o.diff}</b></div>
+    </div>`;
+  document.getElementById('accept-btn').onclick=()=>{acceptMatch(o);document.getElementById('match-modal').classList.remove('show');};
+  document.getElementById('match-modal').classList.add('show');
+}
+
+function acceptMatch(o){
+  G.pendingFight={opponent:o.opp,prize:o.prize,rounds:RANKS[o.rank].rounds,rank:o.rank,daysLeft:o.days,fought:false};
+  log(`📋 รับไฟต์: ${o.opp.name} | ${fm(o.prize)} | ${o.days} วัน`,'gold');
+  notif(`รับไฟต์กับ ${o.opp.name}!`,'good');renderAll();
+}
+
+// ════════════════════════════════════════
+// FIGHT SYSTEM
+// ════════════════════════════════════════
+function startFight(fd){
+  if(!fd)return;
+  const b=G.boxer;const o=fd.opponent;
+  const wc=getWC(b.weight);
+  CF={
+    our:{name:b.name,nat:b.nationality.flag,
+      hp:b.hp,maxHp:b.maxHp,stamina:b.stamina,maxStamina:b.maxStamina,
+      power:b.power+(G.gymUpg.gear*3)+(wc.bonus.power||0),
+      accuracy:b.accuracy+(wc.bonus.accuracy||0),
+      agility:b.agility+(wc.bonus.agility||0),
+      endurance:b.endurance+(wc.bonus.endurance||0)},
+    enemy:{name:o.name,nat:o.nationality.flag,
+      hp:o.maxHp||100,maxHp:o.maxHp||100,
+      stamina:o.maxStamina||100,maxStamina:o.maxStamina||100,
+      power:o.power,accuracy:o.accuracy,agility:o.agility,endurance:o.endurance},
+    round:1,maxRounds:fd.rounds,
+    dmgOur:0,dmgEn:0,done:false,
+    prize:fd.prize,rankIdx:fd.rank||0,wc,
+    bribeWin:G.bribeActive,isPvp:fd.isPvp||false,pvpData:fd.pvpData||null,
+  };
+  document.getElementById('fight-title').textContent=`⚔️ ${CF.our.name} vs ${CF.enemy.name}`;
+  document.getElementById('f-our-n').textContent=CF.our.name;
+  document.getElementById('f-en-n').textContent=CF.enemy.name;
+  document.getElementById('f-our-nat').textContent=CF.our.nat;
+  document.getElementById('f-en-nat').textContent=CF.enemy.nat;
+  document.getElementById('wc-disp').textContent=wc.icon+wc.name;
+  document.getElementById('pvp-disp').style.display=fd.isPvp?'inline-block':'none';
+  document.getElementById('fight-log').innerHTML='';
+  document.getElementById('fnext').style.display='inline-flex';
+  document.getElementById('fauto').style.display='inline-flex';
+  document.getElementById('fclose').style.display='none';
+  updateFUI();flog(`🔔 เริ่มต่อสู้! ${fd.rounds} ยก | ${wc.icon}${wc.name}`,'rh');
+  if(G.pendingFight&&!G.pendingFight.fought) G.pendingFight.fought=true;
+  document.getElementById('fight-modal').classList.add('show');
+}
+
+function updateFUI(){
+  const f=CF;
+  document.getElementById('f-our-hp').style.width=`${(f.our.hp/f.our.maxHp)*100}%`;
+  document.getElementById('f-our-hpl').textContent=`${f.our.hp}/${f.our.maxHp}`;
+  document.getElementById('f-our-st').textContent=`ST ${f.our.stamina}`;
+  document.getElementById('f-en-hp').style.width=`${(f.enemy.hp/f.enemy.maxHp)*100}%`;
+  document.getElementById('f-en-hpl').textContent=`${f.enemy.hp}/${f.enemy.maxHp}`;
+  document.getElementById('f-en-st').textContent=`ST ${f.enemy.stamina}`;
+  document.getElementById('round-disp').textContent=`ยก ${f.round}/${f.maxRounds}`;
+}
+
+function flog(msg,cls=''){
+  const el=document.getElementById('fight-log');
+  const d=document.createElement('div');d.className=cls||'le';
+  if(!cls)d.style.color='var(--text)';d.innerHTML=msg;
+  el.appendChild(d);el.scrollTop=el.scrollHeight;
+}
+
+function calcDmg(att,def,sm){
+  return Math.max(1,Math.floor(att.power*.3*(att.accuracy/100)*(1-(def.agility/220))*sm*(0.75+Math.random()*.5)));
+}
+
+const ACTS=['ชกตรง','Hook','Uppercut','Jab','คอมโบ','บอดี้ช็อต','Overhand','Counter'];
+function fightNext(){
+  if(!CF||CF.done)return;
+  const f=CF;
+  if(f.bribeWin){endFight('win',false);return;}
+  flog(`─── ยก ${f.round} ───`,'rh');
+  const ex=rnd(4,7);
+  for(let i=0;i<ex;i++){
+    const osm=.5+(f.our.stamina/f.our.maxStamina)*.5;
+    const esm=.5+(f.enemy.stamina/f.enemy.maxStamina)*.5;
+    if(Math.random()<(f.our.accuracy/100)*.9){
+      const d=calcDmg(f.our,f.enemy,osm);
+      f.enemy.hp=Math.max(0,f.enemy.hp-d);f.dmgEn+=d;
+      flog(`🔵 <b>${f.our.name}</b> ${rc(ACTS)} → ${f.enemy.name} <span style="color:var(--red)">-${d}</span>`);
+      if(f.enemy.hp<=0){endFight('win',true);return;}
+    } else flog(`🔵 <b>${f.our.name}</b> ${rc(ACTS)} → หลบได้`);
+    if(f.enemy.hp>0&&Math.random()<(f.enemy.accuracy/100)*.9){
+      const raw=calcDmg(f.enemy,f.our,esm);
+      const d=Math.floor(raw*(1-G.gymUpg.gear*.05));
+      f.our.hp=Math.max(0,f.our.hp-d);f.dmgOur+=d;
+      flog(`🔴 <b>${f.enemy.name}</b> ${rc(ACTS)} → ${f.our.name} <span style="color:var(--blue)">-${d}</span>`);
+      if(f.our.hp<=0){endFight('loss',true);return;}
+    } else flog(`🔴 <b>${f.enemy.name}</b> ${rc(ACTS)} → หลบได้`);
+    f.our.stamina=Math.max(5,f.our.stamina-rnd(3,6));
+    f.enemy.stamina=Math.max(5,f.enemy.stamina-rnd(3,6));
+  }
+  updateFUI();
+  if(f.round>=f.maxRounds){
+    endFight(f.dmgOur>f.dmgEn?'loss':f.dmgOur<f.dmgEn?'win':'draw',false);return;
+  }
+  flog(`🟡 พักยก — ฟื้นฟูทั้งสองฝ่าย`);
+  f.our.hp=Math.min(f.our.maxHp,f.our.hp+Math.floor(f.our.endurance*.3));
+  f.enemy.hp=Math.min(f.enemy.maxHp,f.enemy.hp+Math.floor(f.enemy.endurance*.3));
+  f.our.stamina=Math.min(f.our.maxStamina,f.our.stamina+rnd(10,20));
+  f.enemy.stamina=Math.min(f.enemy.maxStamina,f.enemy.stamina+rnd(10,20));
+  f.round++;updateFUI();
+}
+
+function endFight(result,byKO){
+  const f=CF;f.done=true;
+  document.getElementById('fnext').style.display='none';
+  document.getElementById('fauto').style.display='none';
+  document.getElementById('fclose').style.display='inline-flex';
+  if(autoInt){clearInterval(autoInt);autoInt=null;}
+  const b=G.boxer;
+
+  if(f.isPvp){
+    G.pvpHistory=G.pvpHistory||[];
+    G.pvpHistory.push({result,byKO,oppName:f.enemy.name,gymName:f.pvpData?.gymName||'—',date:fmtD()});
+    b.fame=Math.min(100,b.fame+(result==='win'?10:-3));
+    if(result==='win') G.gymFame=Math.min(100,G.gymFame+5);
+    flog(`══ ${result==='win'?'🏆 ชนะ PVP':'💔 แพ้ PVP'}${byKO?' (KO)':''} ══`,'rh');
+    G.bribeActive=false;renderAll();
+    // Remove challenge from Firebase
+    if(f.pvpData?.docId&&window._fb){
+      const{db,doc,deleteDoc}=window._fb;
+      deleteDoc(doc(db,'pvp_challenges',f.pvpData.docId)).catch(()=>{});
+    }
+    return;
+  }
+
+  if(result==='win'){
+    G.money+=f.prize;b.careerWins++;G.gymWins++;
+    b.fame=Math.min(100,b.fame+rnd(5,15));
+    G.gymFame=Math.min(100,G.gymFame+rnd(3,8));
+    if(byKO)b.totalKOs++;
+    if(b.careerWins>=(b.rank+1)*3&&b.rank<RANKS.length-1){
+      b.rank++;log(`🎉 เลื่อนระดับ! ${RANKS[b.rank].name}`,'gold');notif(`เลื่อนระดับ! ${RANKS[b.rank].name}`,'good');
+    }
+    document.getElementById('money-hdr').textContent=fm(G.money);
+  } else if(result==='loss'){
+    b.careerLosses++;b.fame=Math.max(0,b.fame-rnd(3,8));
+    G.gymFame=Math.max(0,G.gymFame-rnd(1,3));
+    if(Math.random()<.4&&b.injuries.length<3){const inj=rc(INJURIES);if(!b.injuries.includes(inj)){b.injuries.push(inj);log(`🤕 ${inj}`,'bad');}}
+    if(byKO&&Math.random()<.01) setTimeout(()=>retire('เสียชีวิต'),1500);
+    else if(byKO&&Math.random()<.02) setTimeout(()=>retire('พิการ'),1500);
+  } else {
+    b.careerDraws++;G.money+=Math.floor(f.prize*.3);
+    b.fame=Math.min(100,b.fame+rnd(2,5));
+  }
+
+  b.hp=Math.max(10,f.our.hp);b.stamina=Math.max(5,f.our.stamina-rnd(10,25));
+  flog(`══ ${result==='win'?'🏆 ชนะ':result==='loss'?'💔 แพ้':'🤝 เสมอ'}${byKO?' (KO)':''} | ดาเมจทำ ${f.dmgEn} | รับ ${f.dmgOur} ══`,'rh');
+
+  G.fightHistory.push({result,byKO,pvp:false,opponent:f.enemy.name,prize:f.prize,rank:RANKS[f.rankIdx||0].name,date:fmtD()});
+  G.pendingFight=null;G.bribeActive=false;
+  advDay(1);renderAll();
+
+  // Auto cloud save after fight
+  if(window._fb) cloudSave(true);
+}
+
+function fightAuto(){
+  if(autoInt)return;
+  autoInt=setInterval(()=>{if(!CF||CF.done){clearInterval(autoInt);autoInt=null;return;}fightNext();},500);
+}
+function closeFight(){
+  if(autoInt){clearInterval(autoInt);autoInt=null;}
+  document.getElementById('fight-modal').classList.remove('show');renderAll();
+}
+
+// ════════════════════════════════════════
+// SPECIAL ACTIONS
+// ════════════════════════════════════════
+function doBribe(){
+  if(!G.pendingFight||G.pendingFight.fought){notif('ต้องมีไฟต์ที่รอ','bad');return;}
+  const demand=rnd(10000,80000);
+  if(G.money<demand){notif(`อีกฝ่ายเรียก ${fm(demand)} — เงินไม่พอ`,'bad');return;}
+  if(confirm(`อีกฝ่ายเรียก ${fm(demand)}\nจ่ายเงินจ้างล้มมวย?`)){
+    G.money-=demand;document.getElementById('money-hdr').textContent=fm(G.money);
+    if(Math.random()<.5){G.bribeActive=true;log(`💰 จ้างล้มมวยสำเร็จ`,'gold');notif('จ้างล้มมวยสำเร็จ!','good');}
+    else{log(`❌ จ้างล้มมวยไม่สำเร็จ เสียเงิน ${fm(demand)}`,'bad');notif('ไม่สำเร็จ!','bad');}
+    renderAll();
+  }
+}
+
+function doExtend(){
+  const b=G.boxer;if(b.contractYears>=5){notif('สัญญาสูงสุด','bad');return;}
+  const cost=2000*Math.pow(2,4-b.contractYears);
+  if(G.money<cost){notif(`เงินไม่พอ ${fm(cost)}`,'bad');return;}
+  if(confirm(`ต่อสัญญา +1 ปี ${fm(cost)}`)){
+    G.money-=cost;b.contractYears++;b.retireAge++;
+    log(`📜 ต่อสัญญา ${b.name}+1 ปี`,'info');notif('ต่อสัญญาสำเร็จ!','good');
+    document.getElementById('money-hdr').textContent=fm(G.money);renderAll();
+  }
+}
+
+function buyUpg(id,cost){
+  const u=GYM_UPG.find(x=>x.id===id);
+  if(!u||G.gymUpg[id]>=u.max){notif('MAX แล้ว','bad');return;}
+  if(G.money<cost){notif(`เงินไม่พอ ${fm(cost)}`,'bad');return;}
+  if(confirm(`อัปเกรด "${u.name}" ${fm(cost)}`)){
+    G.money-=cost;G.gymUpg[id]++;
+    log(`🏗️ ${u.name} ระดับ ${G.gymUpg[id]}`,'gold');notif(`${u.name} อัปเกรดสำเร็จ!`,'good');
+    document.getElementById('money-hdr').textContent=fm(G.money);renderAll();
+  }
+}
+
+// ════════════════════════════════════════
+// FIREBASE — SAVE / LOAD
+// ════════════════════════════════════════
+async function cloudSave(silent=false){
+  const fb=window._fb;
+  // Always local save
+  localStorage.setItem('ic_v3_save',JSON.stringify(G));
+  if(!silent) notif('💾 บันทึกเครื่องแล้ว','good');
+
+  if(!fb){if(!silent)notif('Firebase ยังไม่ได้ตั้งค่า — บันทึกแค่ในเครื่อง','info');return;}
+  try{
+    const b=G.boxer;
+    await fb.setDoc(fb.doc(fb.db,'saves',fb.userId),{
+      G:JSON.stringify(G),
+      updatedAt:fb.serverTimestamp(),
+    });
+    // Update leaderboard entry
+    if(b){
+      await fb.setDoc(fb.doc(fb.db,'leaderboard',fb.userId),{
+        gymName:G.gymName,managerName:G.managerName,gymFame:G.gymFame,gymWins:G.gymWins,
+        boxerName:b.name,boxerEmoji:b.emoji,
+        nat:`${b.nationality.flag}${b.nationality.name}`,
+        wins:b.careerWins,losses:b.careerLosses,kos:b.totalKOs,
+        fame:b.fame,rank:RANKS[b.rank].name,
+        updatedAt:fb.serverTimestamp(),
+      });
+    }
+    if(!silent){notif('☁️ บันทึก Cloud สำเร็จ!','good');}
+    loadLeaderboard();
+  }catch(e){if(!silent)notif('Cloud Save ล้มเหลว: '+e.message,'bad');}
+}
+
+async function cloudLoad(){
+  // Try local first
+  const local=localStorage.getItem('ic_v3_save');
+  const fb=window._fb;
+
+  if(!fb){
+    if(local){Object.assign(G,JSON.parse(local));renderAll();notif('📂 โหลดจากเครื่องแล้ว','good');}
+    else notif('ไม่พบข้อมูล Save','bad');
+    return;
+  }
+  try{
+    const snap=await fb.getDoc(fb.doc(fb.db,'saves',fb.userId));
+    if(snap.exists()){
+      const saved=JSON.parse(snap.data().G);
+      Object.assign(G,saved);
+      renderAll();notif('☁️ โหลด Cloud Save สำเร็จ!','good');
+    } else if(local){
+      Object.assign(G,JSON.parse(local));renderAll();notif('📂 โหลดจากเครื่องแล้ว','info');
+    } else notif('ไม่พบข้อมูล Save','bad');
+  }catch(e){
+    if(local){Object.assign(G,JSON.parse(local));renderAll();notif('โหลด Cloud ล้มเหลว ใช้ Local แทน','info');}
+    else notif('โหลดล้มเหลว: '+e.message,'bad');
+  }
+}
+
+// ════════════════════════════════════════
+// FIREBASE — LEADERBOARD
+// ════════════════════════════════════════
+async function loadLeaderboard(){
+  const fb=window._fb;
+  if(!fb){renderLocalLeaderboard();return;}
+  try{
+    // Gym leaderboard
+    const gymQ=fb.query(fb.collection(fb.db,'leaderboard'),fb.orderBy('gymFame','desc'),fb.limit(20));
+    const gymSnap=await fb.getDocs(gymQ);
+    const gymData=gymSnap.docs.map(d=>({id:d.id,...d.data()}));
+
+    // Boxer leaderboard
+    const boxerQ=fb.query(fb.collection(fb.db,'leaderboard'),fb.orderBy('wins','desc'),fb.limit(20));
+    const boxerSnap=await fb.getDocs(boxerQ);
+    const boxerData=boxerSnap.docs.map(d=>({id:d.id,...d.data()}));
+
+    renderLeaderboard(gymData,boxerData);
+  }catch(e){renderLocalLeaderboard();}
+}
+
+function renderLeaderboard(gymData,boxerData){
+  const rc2=['#f0c96e','#c0c0c0','#cd7f32'];
+  document.getElementById('lb-gym').innerHTML=gymData.length?gymData.map((e,i)=>`
+    <div class="lrow">
+      <div class="lrank" style="color:${rc2[i]||'var(--dim)'}">${i+1}</div>
+      <div style="flex:1;"><div style="font-weight:700;font-size:13px;">${e.gymName}</div>
+        <div class="small">📋 ${e.managerName||'—'} | ${e.boxerEmoji||'🥊'} ${e.boxerName}</div></div>
+      <div style="text-align:right;">
+        <div style="color:var(--gold);font-family:'Rajdhani',sans-serif;font-weight:700;">⭐ ${e.gymFame}</div>
+        <div class="small">${e.gymWins||e.wins||0} ชนะ</div></div>
+    </div>`).join(''):'<div class="small" style="padding:12px;text-align:center;">ยังไม่มีข้อมูล — Save เกมก่อน</div>';
+
+  document.getElementById('lb-boxer').innerHTML=boxerData.length?boxerData.map((e,i)=>`
+    <div class="lrow">
+      <div class="lrank" style="color:${rc2[i]||'var(--dim)'}">${i+1}</div>
+      <div style="font-size:20px;margin-right:4px;">${e.boxerEmoji||'🥊'}</div>
+      <div style="flex:1;"><div style="font-weight:700;font-size:13px;">${e.boxerName}</div>
+        <div class="small">${e.nat||'—'} | ${e.rank} | ยิม: ${e.gymName}</div></div>
+      <div style="text-align:right;">
+        <div style="color:var(--green);font-family:'Rajdhani',sans-serif;font-weight:700;">${e.wins}W-${e.losses}L</div>
+        <div class="small">💥 KO ${e.kos}</div></div>
+    </div>`).join(''):'<div class="small" style="padding:12px;text-align:center;">ยังไม่มีข้อมูล</div>';
+}
+
+function renderLocalLeaderboard(){
+  document.getElementById('lb-gym').innerHTML='<div class="small" style="padding:12px;text-align:center;">🔴 Firebase ยังไม่ได้ตั้งค่า<br>ตั้งค่าเพื่อดูอันดับโลก</div>';
+  document.getElementById('lb-boxer').innerHTML='<div class="small" style="padding:12px;text-align:center;">🔴 Firebase ยังไม่ได้ตั้งค่า</div>';
+}
+
+// ════════════════════════════════════════
+// FIREBASE — PVP
+// ════════════════════════════════════════
+async function postChallenge(){
+  const b=G.boxer;if(!b){notif('ยังไม่มีนักมวย','bad');return;}
+  const taunt=document.getElementById('pvp-taunt').value.trim()||'มาสู้ถ้ากล้า!';
+  const fb=window._fb;
+  if(!fb){notif('Firebase ยังไม่ได้ตั้งค่า','bad');return;}
+  try{
+    await fb.addDoc(fb.collection(fb.db,'pvp_challenges'),{
+      uid:fb.userId,
+      gymName:G.gymName,managerName:G.managerName,
+      boxerName:b.name,boxerEmoji:b.emoji,
+      nat:`${b.nationality.flag}${b.nationality.name}`,
+      taunt,record:`${b.careerWins}W-${b.careerLosses}L`,
+      rank:RANKS[b.rank].name,age:b.age,weight:b.weight,
+      endurance:b.endurance,power:b.power,agility:b.agility,accuracy:b.accuracy,
+      stamina:b.stamina,maxStamina:b.maxStamina,hp:b.maxHp,maxHp:b.maxHp,maxStamina:b.maxStamina,
+      nationality:b.nationality,
+      createdAt:fb.serverTimestamp(),
+    });
+    notif('📢 โพสต์ท้าทายสำเร็จ! รอผู้เล่นอื่น...','good');
+    loadPvpChallenges();
+  }catch(e){notif('โพสต์ล้มเหลว: '+e.message,'bad');}
+}
+
+async function loadPvpChallenges(){
+  const fb=window._fb;
+  const el=document.getElementById('pvp-list');
+  if(!fb){el.innerHTML='<div class="small" style="padding:14px;text-align:center;">🔴 Firebase ยังไม่ได้ตั้งค่า</div>';return;}
+  try{
+    const q=fb.query(fb.collection(fb.db,'pvp_challenges'),fb.orderBy('createdAt','desc'),fb.limit(15));
+    fb.onSnapshot(q,snap=>{
+      const challenges=snap.docs.map(d=>({docId:d.id,...d.data()}));
+      const myUid=fb.userId;
+      if(!challenges.length){
+        el.innerHTML='<div class="small" style="padding:14px;text-align:center;">ยังไม่มีคำท้าทาย — เป็นคนแรกที่โพสต์!</div>';
+        document.getElementById('pvp-badge').style.display='none';
+        return;
+      }
+      const others=challenges.filter(c=>c.uid!==myUid);
+      document.getElementById('pvp-badge').style.display=others.length?'block':'none';
+      el.innerHTML=challenges.map(c=>{
+        const isMe=c.uid===myUid;
+        const wc=c.weight?getWC(c.weight):{name:'—',color:'#888',icon:''};
+        return `<div class="pvp-crd" style="${isMe?'border-color:var(--gold);':''}">
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+            <div style="font-size:28px;">${c.boxerEmoji||'🥊'}</div>
+            <div style="flex:1;">
+              <div style="font-weight:700;font-size:13px;">${c.boxerName} ${isMe?'<span class="pill pgo">คุณ</span>':''}</div>
+              <div class="small">${c.nat} | อายุ ${c.age||'?'} | ยิม: ${c.gymName}</div>
+              <div class="small" style="color:var(--green);">${c.record} | ${c.rank}</div>
+              <span class="wb" style="color:${wc.color};border:1px solid ${wc.color}44;background:${wc.color}11;font-size:10px;margin-top:3px;display:inline-flex;">${wc.icon}${wc.name} ${c.weight||'?'}kg</span>
+            </div>
+            <div style="text-align:right;">
+              ${!isMe?`<button class="btn btn-gold btn-sm" onclick="acceptPvp(${JSON.stringify(c).replace(/"/g,'&quot;')})">⚔️ รับท้า</button>`:'<span class="small" style="color:var(--dim2);">รอคู่ต่อสู้...</span>'}
+            </div>
+          </div>
+          <div style="font-size:11px;color:var(--purple);font-style:italic;">"${c.taunt||'...'}"</div>
+        </div>`;
+      }).join('');
+    });
+  }catch(e){el.innerHTML=`<div class="small" style="padding:14px;text-align:center;">โหลดล้มเหลว: ${e.message}</div>`;}
+}
+
+function acceptPvp(challengeData){
+  const b=G.boxer;if(!b){notif('ยังไม่มีนักมวย','bad');return;}
+  pvpIncoming=challengeData;
+  const fd={
+    opponent:{
+      name:challengeData.boxerName,
+      nationality:challengeData.nationality||{flag:'🌍',name:'Online'},
+      emoji:challengeData.boxerEmoji||'🥊',age:challengeData.age||25,
+      weight:challengeData.weight||65,
+      endurance:challengeData.endurance||50,power:challengeData.power||50,
+      agility:challengeData.agility||50,accuracy:challengeData.accuracy||50,
+      stamina:challengeData.maxStamina||100,maxStamina:challengeData.maxStamina||100,
+      hp:challengeData.maxHp||100,maxHp:challengeData.maxHp||100,
+      record:challengeData.record||'—',
+    },
+    prize:0,rounds:12,rank:b.rank,daysLeft:0,fought:false,
+    isPvp:true,pvpData:challengeData,
+  };
+  notif(`รับท้า ${challengeData.boxerName} แล้ว!`,'good');
+  startFight(fd);
+}
+
+// ════════════════════════════════════════
+// RETIRE
+// ════════════════════════════════════════
+function retire(reason){
+  const b=G.boxer;if(!b||b.retired)return;
+  b.retired=true;
+  const titles={แขวนนวม:'แขวนนวม',เสียชีวิต:'สูญเสีย...',พิการ:'สิ้นสุดอาชีพ'};
+  const emojis={แขวนนวม:'🥊',เสียชีวิต:'🕊️',พิการ:'🩼'};
+  document.getElementById('ret-title').textContent=titles[reason]||reason;
+  document.getElementById('ret-emoji').textContent=emojis[reason]||'🥊';
+  const wc=getWC(b.weight);
+  document.getElementById('ret-bio').innerHTML=`
+    <b>${b.name}</b> ${b.nationality.flag} ${b.nationality.name}<br>
+    สไตล์: ${b.nationality.style} | อายุ ${b.age} ปี<br>
+    รุ่น: <b>${wc.name}</b> (${b.weight}kg) | ยิม: <b>${G.gymName}</b><br>
+    ระดับสูงสุด: <b>${RANKS[b.rank].name}</b><br>
+    สถิติ: <b>${b.careerWins}W-${b.careerLosses}L-${b.careerDraws}D</b> | KO: ${b.totalKOs}<br>
+    ชื่อเสียง: ${'★'.repeat(Math.min(5,Math.floor(b.fame/20)))} (${b.fame})<br><br>
+    ${reason==='เสียชีวิต'?'😢 เขาจากไปในสนาม สร้างความโศกเศร้าแก่วงการมวยโลก':
+      reason==='พิการ'?'😔 บาดเจ็บรุนแรง ต้องยุติอาชีพก่อนเวลา':
+      `หลังผ่านศึกมานับไม่ถ้วน ${b.name} ตัดสินใจวางนวมอย่างสง่างาม`}`;
+  cloudSave(true);
+  document.getElementById('retire').classList.add('show');
+}
+
+function newBoxer(){
+  document.getElementById('retire').classList.remove('show');
+  document.getElementById('log-box').innerHTML='';
+  G.pendingFight=null;G.bribeActive=false;
+  G.boxer=null;
+  initBoxer();showTab('boxer');
+}
+
+// ════════════════════════════════════════
+// TABS
+// ════════════════════════════════════════
+function showTab(id){
+  const ids=['boxer','training','food','matches','pvp','gym','board','history'];
+  document.querySelectorAll('.tab').forEach((t,i)=>t.classList.toggle('active',ids[i]===id));
+  document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
+  document.getElementById('panel-'+id).classList.add('active');
+  if(id==='matches')renderMatches();
+  if(id==='board')loadLeaderboard();
+  if(id==='pvp'){loadPvpChallenges();renderPvpHistory();}
+}
+
+// Expose helpers
+window.cloudSave=cloudSave;
+window.cloudLoad=cloudLoad;
+window.showTab=showTab;
+window.doTrain=doTrain;
+window.doRest=doRest;
+window.eatFood=eatFood;
+window.doFast=doFast;
+window.openMatchModal=openMatchModal;
+window.fightNext=fightNext;
+window.fightAuto=fightAuto;
+window.closeFight=closeFight;
+window.doBribe=doBribe;
+window.doExtend=doExtend;
+window.buyUpg=buyUpg;
+window.postChallenge=postChallenge;
+window.acceptPvp=acceptPvp;
+window.newBoxer=newBoxer;
+window.startSetup=startSetup;
+window.G=G;
+window.startFight=startFight;
+
+// Init FB status polling
+setTimeout(()=>{clearInterval(fbCheckInt);},10000);
+</script>
+</body>
+</html>
